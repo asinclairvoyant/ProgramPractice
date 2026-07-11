@@ -63,7 +63,16 @@ void load() {
         events.insert(e);
     }
 }
-
+void add(string name, EventTime start, PRIORITY pri, TYPE type,
+    optional<EventTime> rt) {
+    auto [it, inserted] = events.insert(Event{idCount++, name, start, pri, type, rt});
+    if (!inserted) {
+        cerr << "Event adding failed. Desired start time is occupied." << '\n';
+    }
+}
+void del(int id) {
+    events.erase(Event{0, "", EventTime{1y/1/1, 1, 1}});
+}
 
 
 

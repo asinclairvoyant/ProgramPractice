@@ -48,9 +48,8 @@ enum TYPE {
 };
 
 class Event {
-private:
-    int id;
 public:
+    int id;
     string name;
     EventTime start;
     PRIORITY priority;
@@ -69,8 +68,6 @@ public:
         return start <=> other.start;
     }
 
-    friend void save();
-    friend void testEventOutput();
     friend ostream& operator<<(ostream& os, const Event& e);
 };
 inline ostream& operator<<(ostream& os, const Event& e) {

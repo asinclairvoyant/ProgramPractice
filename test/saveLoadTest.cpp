@@ -27,7 +27,3 @@ void loadTest() {
         cout << e << '\n';
     }
 }
-int main() {
-    loadTest();
-    return 0;
-}
