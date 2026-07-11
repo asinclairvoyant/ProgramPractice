@@ -1,6 +1,6 @@
 #include "../calender.h"
 #include <cassert>
-extern int idCount;
+
 void getDayTest(){
     load();
     vector<Event> eod = getDay(10y/1/1);

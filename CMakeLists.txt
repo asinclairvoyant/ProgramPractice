@@ -6,7 +6,8 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 add_executable(main calender.cpp calender.h
-    main.cpp)
+    main.cpp
+    loginSys.cpp)
 target_compile_definitions(main PRIVATE 
     WORKSPACE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
 )

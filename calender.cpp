@@ -63,6 +63,7 @@ void load() {
         events.insert(e);
     }
 }
+
 void add(string name, EventTime start, PRIORITY pri, TYPE type,
     optional<EventTime> rt) {
     auto [it, inserted] = events.insert(Event{idCount++, name, start, pri, type, rt});
@@ -71,9 +72,7 @@ void add(string name, EventTime start, PRIORITY pri, TYPE type,
     }
 }
 
-/**
- * Do nothing if no match.
- */
+/** Do nothing if no match. */
 void del(int id) {
     events.erase(Event{0, "", EventTime{1y/1/1, 1, 1}});
 }
@@ -85,6 +84,7 @@ vector<Event> getToday() {
     return getDay(ymd);
 }
 
+/** Using defensive copying */
 vector<Event> getAll() {
     vector<Event> defensiveCopy;
     for (const Event& e : events) {
@@ -93,9 +93,7 @@ vector<Event> getAll() {
     return defensiveCopy;
 }
 
-/**
- * Should be called after `load()`
- */
+/** Should be called after `load()` */
 vector<Event> getDay(chrono::year_month_day ymd) {
     vector<Event> result;
     for (const Event& e : events) {
