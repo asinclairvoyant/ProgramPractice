@@ -15,5 +15,6 @@ void add(string name, EventTime start, PRIORITY pri = PRIORITY::MID,
         TYPE type = TYPE::LIFE, optional<EventTime> rt = nullopt);
 vector<Event> getDay(chrono::year_month_day ymd);
 vector<Event> getToday();
+vector<Event> getAll();
 #endif
 

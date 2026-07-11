@@ -85,6 +85,13 @@ vector<Event> getToday() {
     return getDay(ymd);
 }
 
+vector<Event> getAll() {
+    vector<Event> defensiveCopy;
+    for (const Event& e : events) {
+        defensiveCopy.push_back(e);
+    }
+    return defensiveCopy;
+}
 
 /**
  * Should be called after `load()`

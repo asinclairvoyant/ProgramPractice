@@ -15,7 +15,7 @@ add_executable(test_runner
     calender.cpp
     calender.h
     test/addDelTest.cpp
-    test/getDayTest.cpp
+    test/getTest.cpp
 )
 target_compile_definitions(test_runner PRIVATE 
     WORKSPACE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
