@@ -3,7 +3,7 @@
 int idCount = -1;
 set<Event> events;
 void save() {
-    ofstream outfile("D:/Repository/ProgramPractice/proj/saving.txt");
+    ofstream outfile(string(WORKSPACE_DIR) + "/saving.txt");
     if (!outfile.is_open()) {
         cerr << "Saving failed." << '\n';
         return;
@@ -70,10 +70,34 @@ void add(string name, EventTime start, PRIORITY pri, TYPE type,
         cerr << "Event adding failed. Desired start time is occupied." << '\n';
     }
 }
+
+/**
+ * Do nothing if no match.
+ */
 void del(int id) {
     events.erase(Event{0, "", EventTime{1y/1/1, 1, 1}});
 }
 
+vector<Event> getToday() {
+    auto now = chrono::system_clock::now();
+    auto current_floor = chrono::floor<chrono::days>(now);
+    chrono::year_month_day ymd{current_floor};
+    return getDay(ymd);
+}
+
+
+/**
+ * Should be called after `load()`
+ */
+vector<Event> getDay(chrono::year_month_day ymd) {
+    vector<Event> result;
+    for (const Event& e : events) {
+        if (e.start.date == ymd) {
+            result.push_back(e);
+        }
+    }
+    return result;
+}
 
 
 

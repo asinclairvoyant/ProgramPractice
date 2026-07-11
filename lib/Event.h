@@ -6,6 +6,9 @@
 #include <optional>
 #include <tuple>
 #include <compare>
+#include <format>
+#include <iostream>
+#include <iomanip>
 
 using namespace std;
 
@@ -16,17 +19,17 @@ struct EventTime {
     EventTime(chrono::year_month_day _date, int hour, int min) :
         date(_date), hours(hour), minutes(min) {
     }
-    bool operator==(const EventTime& other) const {
-        return tie(date, hours, minutes) == tie(other.date, other.hours, other.minutes);
-    }
+    
     auto operator<=>(const EventTime& other) const {
         return tie(date, hours, minutes) <=> tie(other.date, other.hours, other.minutes);
     }
+    bool operator==(const EventTime& other) const = default;
 
     friend ostream& operator<<(ostream& os, const EventTime& evt);
 };
 inline ostream& operator<<(ostream& os, const EventTime& evt) {
-    os << evt.date << " " << evt.hours.count() << ":" << evt.minutes.count();
+    os << evt.date << " " << std::setfill('0') << std::setw(2) 
+        << evt.hours.count() << ":" << std::setw(2) << evt.minutes.count();
     return os;
 }
 template <typename T>
@@ -43,9 +46,11 @@ inline ostream& operator<<(ostream& os, const optional<T>& opt) {
 enum PRIORITY {
     LOW, MID, HIGH
 };
+inline const string PRIORITY_NAMES[] = { "Low", "Mid", "High" };
 enum TYPE {
     STUDY, ENTERTAINMENT, LIFE
 };
+inline const string TYPE_NAMES[] = { "Study", "Entertainment", "Life" };
 
 class Event {
 public:
@@ -61,11 +66,18 @@ public:
         name(_name), start(_start), priority(pri), type(_type), remindTime(rt) {
     }
 
-    bool operator==(const Event& other) const {
-        return id == other.id || start == other.start;
-    }
     auto operator<=>(const Event& other) const {
+        if (id == other.id) return id <=> other.id;
         return start <=> other.start;
+    }
+    bool operator==(const Event& other) const = default;
+
+    void beautifulPrint() const {
+        string pri = PRIORITY_NAMES[static_cast<int>(priority)];
+        string typ = TYPE_NAMES[static_cast<int>(type)];
+        cout << format("ID:{:3}, Name:{:>6}, Start Time:", id, name) << start
+            << format(", Priority:{:>4}, Type:{:>13}, RemindTime:", pri, typ)
+            << remindTime << '\n';
     }
 
     friend ostream& operator<<(ostream& os, const Event& e);
