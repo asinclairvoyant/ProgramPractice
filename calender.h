@@ -8,13 +8,14 @@
 #include <string_view>
 #include "lib/Event.h"
 
-void save();
-void load();
-void del(int id);
-void add(string name, EventTime start, PRIORITY pri = PRIORITY::MID,
+void save(string username);
+void load(string username);
+bool del(int id);
+bool add(string username, string name, EventTime start, PRIORITY pri = PRIORITY::MID,
         TYPE type = TYPE::LIFE, optional<EventTime> rt = nullopt);
 vector<Event> getDay(chrono::year_month_day ymd);
 vector<Event> getToday();
 vector<Event> getAll();
+
 #endif
 

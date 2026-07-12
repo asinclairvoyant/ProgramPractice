@@ -1,9 +1,9 @@
 #include "calender.h"
-
+#include <iostream>
 int idCount = -1;
 set<Event> events;
-void save() {
-    ofstream outfile(string(WORKSPACE_DIR) + "/saving.txt");
+void save(string username) {
+    ofstream outfile(string(WORKSPACE_DIR) + "/" + username + "_saving.txt");
     if (!outfile.is_open()) {
         cerr << "Saving failed." << '\n';
         return;
@@ -13,11 +13,11 @@ void save() {
         outfile << e << '\n';
     }
 }
-void load() {
-    ifstream infile(string(WORKSPACE_DIR) + "/saving.txt");
+void load(string username) {
+    ifstream infile(string(WORKSPACE_DIR) + "/" + username + "_saving.txt");
     if (!infile.is_open() || infile.peek() == char_traits<char>::eof()) {
-        cout << "Initializing calender." << '\n';
-        ofstream outfile(string(WORKSPACE_DIR) + "/saving.txt");
+        cout << "New account initializing." << '\n';
+        ofstream outfile(string(WORKSPACE_DIR) + "/" + username + "_saving.txt");
         if (!outfile.is_open()) {
             cerr << "File initialization failed!";
             return;
@@ -64,23 +64,31 @@ void load() {
     }
 }
 
-void add(string name, EventTime start, PRIORITY pri, TYPE type,
+bool add(string username, string name, EventTime start, PRIORITY pri, TYPE type,
     optional<EventTime> rt) {
-    auto [it, inserted] = events.insert(Event{idCount++, name, start, pri, type, rt});
+    auto [it, inserted] = events.insert(Event{ idCount++, name, start, pri, type, rt });
     if (!inserted) {
         cerr << "Event adding failed. Desired start time is occupied." << '\n';
+        return false;
     }
+    save(username);
+    return true;
 }
 
-/** Do nothing if no match. */
-void del(int id) {
-    events.erase(Event{0, "", EventTime{1y/1/1, 1, 1}});
+/** Return false if no match. */
+bool del(int id) {
+    Event e{ id, "", EventTime{1y / 1 / 1, 1, 1} };
+    if (!events.contains(e)) {
+        return false;
+    }
+    events.erase(e);
+    return true;
 }
 
 vector<Event> getToday() {
     auto now = chrono::system_clock::now();
     auto current_floor = chrono::floor<chrono::days>(now);
-    chrono::year_month_day ymd{current_floor};
+    chrono::year_month_day ymd{ current_floor };
     return getDay(ymd);
 }
 

@@ -7,7 +7,7 @@
 #include <tuple>
 #include <compare>
 #include <format>
-#include <iostream>
+#include <sstream>
 #include <iomanip>
 
 using namespace std;
@@ -19,7 +19,7 @@ struct EventTime {
     EventTime(chrono::year_month_day _date, int hour, int min) :
         date(_date), hours(hour), minutes(min) {
     }
-    
+
     auto operator<=>(const EventTime& other) const {
         return tie(date, hours, minutes) <=> tie(other.date, other.hours, other.minutes);
     }
@@ -28,8 +28,8 @@ struct EventTime {
     friend ostream& operator<<(ostream& os, const EventTime& evt);
 };
 inline ostream& operator<<(ostream& os, const EventTime& evt) {
-    os << evt.date << " " << std::setfill('0') << std::setw(2) 
-        << evt.hours.count() << ":" << std::setw(2) << evt.minutes.count();
+    os << evt.date << " " << setfill('0') << setw(2)
+        << evt.hours.count() << ":" << setw(2) << evt.minutes.count();
     return os;
 }
 template <typename T>
@@ -53,7 +53,7 @@ enum TYPE {
 inline const string TYPE_NAMES[] = { "Study", "Entertainment", "Life" };
 
 class Event {
-public:
+    public:
     int id;
     string name;
     EventTime start;
@@ -72,12 +72,14 @@ public:
     }
     bool operator==(const Event& other) const = default;
 
-    void beautifulPrint() const {
+    string beautifulPrint() const {
         string pri = PRIORITY_NAMES[static_cast<int>(priority)];
         string typ = TYPE_NAMES[static_cast<int>(type)];
-        cout << format("ID:{:3}, Name:{:>6}, Start Time:", id, name) << start
+        stringstream ss;
+        ss << format("ID:{:3}, Name:{:>6}, Start Time:", id, name) << start
             << format(", Priority:{:>4}, Type:{:>13}, RemindTime:", pri, typ)
             << remindTime << '\n';
+        return ss.str();
     }
 
     friend ostream& operator<<(ostream& os, const Event& e);

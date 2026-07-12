@@ -1,4 +1,8 @@
+#ifndef LOGINSYS_H
+#define LOGINSYS_H
+
 #include "calender.h"
+#include <iostream>
 #include <cstdint>
 #include <map>
 using namespace std;
@@ -20,7 +24,7 @@ string hashhash(const string& password) {
         size_t h = fnv1a_64(current_hash);
         current_hash = to_string(h);
     }
-    return current_hash; 
+    return current_hash;
 }
 map<string, string> users;
 
@@ -33,7 +37,7 @@ void loadUserData() {
             cerr << "User data file initialization failed!";
             return;
         }
-        return; 
+        return;
     }
     string line;
     while (getline(infile, line)) {
@@ -56,19 +60,17 @@ void saveUserData() {
         outfile << username << " " << hash << '\n';
     }
 }
-void enterCalender(string username) {
+string enterCalender(string username) {
     cout << "Welcome! " << username << ".\n";
+    return username; // Back to main
 }
-int main(int argc, char* argv[]) {
-    if (argc < 2) {
-        cerr << "Too few arguments. Please run " << argv[0] << " -h for help.\n";
-        return 0;
-    }
-
+string loginPage(string _username = "", string _password = "") {
     loadUserData();
-    cout << "Please enter your user name (or create new one):";
     string username;
-    cin >> username;
+    if (_username == "") {
+        cout << "Please enter your user name (or create new one):";
+        cin >> username;
+    } else username = _username;
     string hash;
     if (!users.contains(username)) {
         cout << "Please set your password:";
@@ -79,20 +81,33 @@ int main(int argc, char* argv[]) {
         saveUserData();
         cout << "Entering new calender." << '\n';
         enterCalender(username);
-        return 0;
+        return username;
     }
-    cout << "Please enter password:";
-    while (true) {
-        string pw;
-        cin >> pw;
-        hash = hashhash(pw);
+    if (_password == "") {
+        cout << "Please enter password:";
+        while (true) {
+            string pw;
+            cin >> pw;
+            hash = hashhash(pw);
+            if (hash == users[username]) {
+                cout << "Entering calender." << '\n';
+                enterCalender(username);
+                return username;
+            } else {
+                cout << "Wrong password. Please try again:";
+            }
+        }
+    } else {
+        hash = hashhash(_password);
         if (hash == users[username]) {
             cout << "Entering calender." << '\n';
             enterCalender(username);
-            return 0;
+            return username;
         } else {
-            cout << "Wrong password. Please try again:";
+            cout << "Wrong password. Command failed.\n";
         }
     }
-    return 0;
+    return "";
 }
+
+#endif

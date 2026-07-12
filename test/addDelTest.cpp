@@ -3,15 +3,15 @@
 extern int idCount;
 extern set<Event> events;
 void addTest() {
-    load();
+    load("testAccount");
     int tmpCount = idCount;
-    add("play", EventTime{10y/1/1, 14, 10}, PRIORITY::MID, TYPE::ENTERTAINMENT,
-        EventTime(10y/1/1, 14, 8));
+    add("testAccount", "play", EventTime{ 10y / 1 / 1, 14, 10 }, PRIORITY::MID, TYPE::ENTERTAINMENT,
+        EventTime(10y / 1 / 1, 14, 8));
     assert(tmpCount + 1 == idCount);
-    save();
+    save("testAccount");
 }
 void delTest() {
-    load();
+    load("testAccount");
     del(2);
-    save();
+    save("testAccount");
 }

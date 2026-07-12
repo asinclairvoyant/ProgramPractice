@@ -1,84 +1,168 @@
 #include "calender.h"
+#include "loginSys.h"
+#include <algorithm>
 
 #include <thread>
-
 #ifdef _WIN32
-    #include <winsock2.h>
-    #include <windows.h>
-    #pragma comment(lib, "ws2_32.lib")
+#include <winsock2.h>   
+#include <windows.h>
+#include <ws2tcpip.h>
+#pragma comment(lib, "ws2_32.lib")
 #else
-    #include <sys/socket.h>
-    #include <netinet/in.h>
-    #include <unistd.h>
-    #include <arpa/inet.h>
-    #define SOCKET int
-    #define INVALID_SOCKET -1
-    #define SOCKET_ERROR -1
-    #define closesocket close
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <unistd.h>
+#include <arpa/inet.h>
+#define SOCKET int
+#define INVALID_SOCKET -1
+#define SOCKET_ERROR -1
+#define closesocket close
 #endif
-
 const int PORT = 7777;
 
 void init_network() {
-#ifdef _WIN32
+    #ifdef _WIN32
     WSADATA wsaData;
     WSAStartup(MAKEWORD(2, 2), &wsaData);
-#endif
+    #endif
 }
 
-void start_server() {
+void linux_daemon() {
+    // if (daemon(0, 0) == -1) {
+    //     cerr << "Failed to start backend process." << endl;
+    //     return;
+    // }
+    // // This may not be printed?
+    // cout << "Calender launched in backend with port " << PORT << ".\n";
+}
+
+/** Enter infinite loop till quit */
+void start_server(string username) {
+    // Server starting
     init_network();
     SOCKET server_fd = socket(AF_INET, SOCK_STREAM, 0);
-    if (server_fd == INVALID_SOCKET) return;
-
-    // 允许端口复用
+    if (server_fd == INVALID_SOCKET)
+        return;
     int opt = 1;
     setsockopt(server_fd, SOL_SOCKET, SO_REUSEADDR, (const char*)&opt, sizeof(opt));
-
     sockaddr_in address{};
     address.sin_family = AF_INET;
     address.sin_addr.s_addr = INADDR_ANY;
     address.sin_port = htons(PORT);
-
     if (bind(server_fd, (sockaddr*)&address, sizeof(address)) == SOCKET_ERROR) {
-        std::cerr << "绑定端口失败，可能后台已有进程在运行！\n";
+        cerr << "Port binding failed. There could be existed server.";
         return;
     }
+    if (listen(server_fd, 3) == SOCKET_ERROR)
+        return;
+    cout << "Successfully launched calender server.\n";
+    #ifdef _WIN32
+    // ShowWindow(GetConsoleWindow(), SW_HIDE);
+    #else
+    linux_daemon();
+    #endif
+    ofstream log_file(string(WORKSPACE_DIR) + "/calendar_backend.log", ios::app);
+    log_file << "[SERVER] Start running.\n";
+    char buffer[1024] = { 0 };
 
-    if (listen(server_fd, 3) == SOCKET_ERROR) return;
+    // Job executing
+    load(username);
 
-    // 模拟进入后台（如果是 Windows 可以配合前面说的 WinMain 或 ShowWindow）
-    std::cout << "日历服务已成功在后台启动，监听端口: " << PORT << "...\n";
-    
-    // 打开一个本地日志，用来证明后台确实收到了数据
-    std::ofstream log_file("calendar_backend.log", std::ios::app);
-
-    char buffer[1024] = {0};
     while (true) {
         sockaddr_in client_addr;
         int addr_len = sizeof(client_addr);
         SOCKET client_fd = accept(server_fd, (sockaddr*)&client_addr, &addr_len);
-        
+
         if (client_fd != INVALID_SOCKET) {
-            // 读取客户端发来的指令
+            // Read from client
             memset(buffer, 0, 1024);
             int valread = recv(client_fd, buffer, 1024, 0);
+            string reply;
             if (valread > 0) {
-                std::string msg(buffer);
-                
-                // 处理 "add" 指令
-                if (msg.rfind("ADD:", 0) == 0) {
-                    std::string task = msg.substr(4);
-                    calendar_tasks.push_back(task); // 添加到日历
-                    
-                    // 写入日志记录
-                    log_file << "[后台通知] 成功添加日程: " << task << "\n";
-                    log_file.flush();
+                string msg(buffer);
+                //"ADDTASK:work 100y/1/1 1 10 * Life 100y/1/1 1 09"
+                if (msg.rfind("ADDTASK:", 0) == 0) {
+                    log_file << "[SERVER] Adding task.\n";
+                    string content = msg.substr(8);
+                    auto unified_view = content | views::transform([](char c) {
+                        if (c == ':') return ' ';
+                        return c;
+                        });
+                    auto parts = unified_view | views::split(' ');
+                    vector<string> result;
+                    for (auto&& part : parts) {
+                        result.emplace_back(part.begin(), part.end());
+                    }
+                    if (result.size() != 9) {
+                        log_file << "[SERVER] Task addition message process failed.\n";
+                    }
+                    stringstream ss1(result[1]);
+                    chrono::year_month_day ymd1;
+                    chrono::from_stream(ss1, "%Yy/%m/%d", ymd1);
 
-                    // 回应客户端
-                    std::string reply = "SUCCESS";
-                    send(client_fd, reply.c_str(), reply.size(), 0);
+                    PRIORITY pri;
+                    if (result[4] == "*") pri = PRIORITY::MID;
+                    else pri = static_cast<PRIORITY>(find(PRIORITY_NAMES, end(PRIORITY_NAMES), result[4]) - PRIORITY_NAMES);
+
+                    TYPE typ;
+                    if (result[5] == "*") typ = TYPE::LIFE;
+                    else typ = static_cast<TYPE>(find(TYPE_NAMES, end(TYPE_NAMES), result[5]) - TYPE_NAMES);
+
+                    if (ss1 && ymd1.ok() /*&& Some checks*/) {
+                        if (result[6] == "*") {
+                            add(username, result[0], EventTime{ ymd1, stoi(result[2]), stoi(result[3]) }, pri, typ, nullopt);
+                        } else {
+                            chrono::year_month_day ymd2;
+                            stringstream ss2(result[6]);
+                            chrono::from_stream(ss2, "%Yy/%m/%d", ymd2);
+                            add(username, result[0], EventTime{ ymd1, stoi(result[2]), stoi(result[3]) }, pri, typ,
+                                EventTime{ ymd2, stoi(result[7]), stoi(result[8]) });
+                        }
+                    }
+                    reply = "Addition executed.\n";
+                } else if (msg.rfind("SHOWTASK:", 0) == 0) {
+                    log_file << "[SERVER] Showing task.\n";
+                    string date = msg.substr(9);
+                    stringstream ss(date);
+                    chrono::year_month_day ymd;
+                    chrono::from_stream(ss, "%Yy/%m/%d", ymd);
+                    if (ss && ymd.ok()) {
+                        vector<Event> events = getDay(ymd);
+                        if (events.size() == 0) reply = "No task in this day.\n";
+                        for (const auto& e : events) {
+                            reply += e.beautifulPrint();
+                        }
+                        log_file << "[SERVER] Task fetched successfully.\n";
+                    } else {
+                        reply = "Task fetch failed.\n";
+                        log_file << "[SERVER] Task fetch faile\n";
+                    }
+                } else if (msg.rfind("DELTASK:", 0) == 0) {
+                    log_file << "[SERVER] Deleting task.\n";
+                    int id = stoi(msg.substr(8));
+                    if (del(id)) {
+                        reply = "Successfully deleted 1 task.";
+                    } else reply = "Deletion failed.";
+                } else if (msg.rfind("SHOWTODAY", 0) == 0) {
+                    log_file << "[SERVER] Showing today's events.\n";
+                    vector<Event> today = getToday();
+                    if (today.size() == 0) reply = "No event today.\n";
+                    for (const auto& e : today) {
+                        reply += e.beautifulPrint();
+                    }
+                } else if (msg.rfind("SHOWALL", 0) == 0) {
+                    log_file << "[SERVER] Showing all events.\n";
+                    vector<Event> events = getAll();
+                    if (events.size() == 0) reply = "No event added.\n";
+                    for (const auto& e : events) {
+                        reply += e.beautifulPrint();
+                    }
+                } else {
+                    log_file << "[SERVER] Invalid message.\n";
+                    reply = "Invalid arguments.\n";
                 }
+                log_file.flush();
+                send(client_fd, reply.c_str(), reply.size(), 0);
             }
             closesocket(client_fd);
         }
@@ -86,10 +170,11 @@ void start_server() {
     closesocket(server_fd);
 }
 
-void send_command(const std::string& cmd) {
+void send_command(const string& cmd) {
     init_network();
     SOCKET sock = socket(AF_INET, SOCK_STREAM, 0);
-    if (sock == INVALID_SOCKET) return;
+    if (sock == INVALID_SOCKET)
+        return;
 
     sockaddr_in serv_addr{};
     serv_addr.sin_family = AF_INET;
@@ -97,72 +182,132 @@ void send_command(const std::string& cmd) {
     inet_pton(AF_INET, "127.0.0.1", &serv_addr.sin_addr);
 
     if (connect(sock, (sockaddr*)&serv_addr, sizeof(serv_addr)) == SOCKET_ERROR) {
-        std::cerr << "错误：无法连接到日历后台进程。请先运行 'main run' 启动它。\n";
+        cerr << "Cannot connect to backend server.\n";
         return;
     }
 
-    // 发送数据
     send(sock, cmd.c_str(), cmd.size(), 0);
 
-    // 接收服务器回应
-    char buffer[1024] = {0};
+    // Receive from server
+    char buffer[1024] = { 0 };
     recv(sock, buffer, 1024, 0);
-    std::cout << "接收到后台回应: " << buffer << std::endl;
+    cout << buffer << endl;
 
     closesocket(sock);
 }
 
+void helpPage(string pname) {
+    cout << "Usage: " << pname << " [-v | --version] [-h | --help] <command> [<args>]\n\n"
+        << "These are common Calender commands used in various situations:\n"
+        << "start and login\n"
+        << "   run        Start calender and enter login page\n\n"
+        << "manage tasks\n"
+        << "   addtask    Add task to calender of current user\n"
+        << "   showtask   Show tasks of certain criteria\n"
+        << "   deltask    Delete task of certain task id\n\n"
+        << "See '" << pname << " help <command>' to read about a specific subcommand.\n";
+}
+void commandHelp(string pname, string command) {
+    if (command == "run") cout << "Usage: " << pname << " run [<username> <password>]\n";
+    else if (command == "addtask")
+        cout << "Usage: " << pname << " addtask <name> <startDate> <startTime>\n"
+        << "    [<priority>] [<type>] [<remindDate> <remindTime>]\n"
+        << "<date>:     ----y/-/-, <time>: -:-\n"
+        << "<priority>: High Mid Low\n"
+        << "<type>:     Study Entertainment Life\n"
+        << "eg.: " << pname << " addtask birthday 2026y/7/12 7:12 HIGH LIFE 2026y/7/12 0:0\n";
+    else if (command == "showtask") cout << "Usage: " << pname << " showtask [today | <date>]\n"
+        << "<date>:     ----y/-/-\n"
+        << "Showing all task if argument is omitted.";
+    else if (command == "deltask") cout << "Usage: " << pname << " deltask <id>\n";
+    else helpPage(pname);
+}
 int main(int argc, char* argv[]) {
     if (argc < 2) {
-        std::cout << "使用方法:\n"
-                  << "  main run          -> 启动日历后台服务\n"
-                  << "  main add [日程内容] -> 向后台添加一条日程\n";
+        helpPage(argv[0]);
         return 1;
     }
-
-    std::string action = argv[1];
-
+    string action = argv[1];
+    string cmd = "";
     if (action == "run") {
-        // 执行后台服务函数
-        start_server();
-    } 
-    else if (action == "add") {
+        cout << "Calender starting...\n";
+        string username;
+        if (argc == 2) {
+            username = loginPage();
+        } else if (argc == 4) {
+            username = loginPage(argv[2], argv[3]);
+        }
+        start_server(username);
+        return 0;
+    } else if (action == "addtask") {
+        string name = "*", startDate = "*", startTime = "*", pri = "*", typ = "*", rDate = "*", rTime = "*";
+
+        if (argc < 5) {
+            cout << "Invalid task information.";
+            return 1;
+        } else if (argc >= 5) {
+            name = argv[2];
+            startDate = argv[3];
+            startTime = argv[4];
+        }
+        if (argc == 6) {
+            if (find(begin(PRIORITY_NAMES), end(PRIORITY_NAMES), argv[5]) != end(PRIORITY_NAMES)) {
+                pri = argv[5];
+            } else {
+                typ = argv[5];
+            }
+        } else if (argc == 7) {
+            if (find(begin(PRIORITY_NAMES), end(PRIORITY_NAMES), argv[5]) != end(PRIORITY_NAMES)) {
+                pri = argv[5];
+                typ = argv[6];
+            } else if (find(begin(PRIORITY_NAMES), end(PRIORITY_NAMES), argv[6]) != end(PRIORITY_NAMES)) {
+                pri = argv[6];
+                typ = argv[5];
+            } else {
+                rDate = argv[5];
+                rTime = argv[6];
+            }
+        } else if (argc == 8) {
+            if (find(begin(PRIORITY_NAMES), end(PRIORITY_NAMES), argv[5]) != end(PRIORITY_NAMES)) {
+                pri = argv[5];
+                rDate = argv[6];
+                rTime = argv[7];
+            } else if (find(begin(TYPE_NAMES), end(TYPE_NAMES), argv[5]) != end(TYPE_NAMES)) {
+                typ = argv[5];
+                rDate = argv[6];
+                rTime = argv[7];
+            }
+        } else if (argc == 9) {
+            pri = argv[5];
+            typ = argv[6];
+            rDate = argv[7];
+            rTime = argv[8];
+        } else if (argc > 9) cerr << "Invalid arguments.\n";
+
+        cmd = "ADDTASK:" + name + " " + startDate + " " + startTime + " " + pri + " " + typ + " " + rDate + " " + rTime;
+        cout << "[TEST] cmd is " << cmd << '\n';
+    } else if (action == "deltask") {
         if (argc < 3) {
-            std::cout << "错误：请提供日程内容。例如: main add 开会\n";
+            cout << "No task id detected.";
             return 1;
         }
-        // 拼接用户输入的日程内容
-        std::string task = argv[2];
-        
-        // 拼接成发送协议，如 "ADD:晚上八点看电影"
-        std::string cmd = "ADD:" + task; 
-        
-        // 执行客户端发送函数
-        send_command(cmd);
-    } 
-    else {
-        std::cout << "未知参数。\n";
+        string id = argv[2];
+        cmd = "DELTASK:" + id;
+    } else if (action == "showtask") {
+        if (argc <= 2) cmd = "SHOWALL";
+        else if (argc == 3) {
+            string date = argv[2];
+            if (date == "today") cmd = "SHOWTODAY";
+            else cmd = "SHOWTASK:" + date;
+        }
+    } else if (action == "--help" || action == "help" || action == "-h") {
+        if (argc == 3) commandHelp(argv[0], argv[2]);
+        else helpPage(argv[0]);
+        return 0;
+    } else {
+        cerr << "Unsupported arguments.\n";
+        return 0;
     }
-
+    send_command(cmd);
     return 0;
 }
-/*
-int main() {
-
-    if (daemon(0, 0) == -1) {
-        std::cerr << "Failed to start background program." << std::endl;
-        return 1;
-    }
-
-    // ------- 走到这里，程序已经成功隐身到后台了！ -------
-    
-    // 此时 cout 已经失效，我们只能通过写文件来证明它在后台运行
-    std::ofstream log_file("/tmp/my_backend.log", std::ios::app);
-    while (true) {
-        log_file << "我在后台默默运行着...\n";
-        log_file.flush();
-        sleep(5); // 每 5 秒写一次
-    }
-
-    return 0;
-}*/
