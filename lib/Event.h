@@ -76,7 +76,7 @@ class Event {
         string pri = PRIORITY_NAMES[static_cast<int>(priority)];
         string typ = TYPE_NAMES[static_cast<int>(type)];
         stringstream ss;
-        ss << format("ID:{:3}, Name:{:6}, Start Time:", id, name) << start
+        ss << format("ID:{:3}, Name:{:10}, Start Time:", id, name) << start
             << format(", Priority:{:4}, Type:{:13}, RemindTime:", pri, typ)
             << remindTime << '\n';
         return ss.str();

@@ -10,7 +10,7 @@
 
 void save(string username);
 void load(string username);
-bool del(int id);
+bool del(string username, int id);
 bool add(string username, string name, EventTime start, PRIORITY pri = PRIORITY::MID,
         TYPE type = TYPE::LIFE, optional<EventTime> rt = nullopt);
 vector<Event> getDay(chrono::year_month_day ymd);

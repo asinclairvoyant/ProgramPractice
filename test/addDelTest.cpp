@@ -12,6 +12,6 @@ void addTest() {
 }
 void delTest() {
     load("testAccount");
-    del(2);
+    del("testAccount", 2);
     save("testAccount");
 }

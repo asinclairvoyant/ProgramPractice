@@ -61,7 +61,7 @@ void start_server(string username) {
         return;
     cout << "Successfully launched calender server.\n";
     #ifdef _WIN32
-    // ShowWindow(GetConsoleWindow(), SW_HIDE);
+    ShowWindow(GetConsoleWindow(), SW_HIDE);
     #else
     linux_daemon();
     #endif
@@ -116,17 +116,19 @@ void start_server(string username) {
                     else typ = static_cast<TYPE>(find(TYPE_NAMES, end(TYPE_NAMES), result[5]) - TYPE_NAMES);
 
                     if (ss1 && ymd1.ok() /*&& Some checks*/) {
+                        bool success = false;
                         if (result[6] == "*") {
-                            add(username, result[0], EventTime{ ymd1, stoi(result[2]), stoi(result[3]) }, pri, typ, nullopt);
+                            success = add(username, result[0], EventTime{ ymd1, stoi(result[2]), stoi(result[3]) }, pri, typ, nullopt);
                         } else {
                             chrono::year_month_day ymd2;
                             stringstream ss2(result[6]);
                             chrono::from_stream(ss2, "%Yy/%m/%d", ymd2);
-                            add(username, result[0], EventTime{ ymd1, stoi(result[2]), stoi(result[3]) }, pri, typ,
-                                EventTime{ ymd2, stoi(result[7]), stoi(result[8]) });
+                            success = add(username, result[0], EventTime{ ymd1, stoi(result[2]), stoi(result[3]) },
+                                pri, typ, EventTime{ ymd2, stoi(result[7]), stoi(result[8]) });
                         }
+                        if (success) reply = "Successfully added 1 event.";
+                        else reply = "Addition failed.";
                     }
-                    reply = "Addition executed.";
                 } else if (msg.rfind("SHOWTASK:", 0) == 0) {
                     log_file << "[SERVER] Showing task.\n";
                     string date = msg.substr(9);
@@ -147,7 +149,7 @@ void start_server(string username) {
                 } else if (msg.rfind("DELTASK:", 0) == 0) {
                     log_file << "[SERVER] Deleting task.\n";
                     int id = stoi(msg.substr(8));
-                    if (del(id)) {
+                    if (del(username, id)) {
                         reply = "Successfully deleted 1 task.";
                     } else reply = "Deletion failed.";
                 } else if (msg.rfind("SHOWTODAY", 0) == 0) {

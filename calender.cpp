@@ -1,4 +1,5 @@
 #include "calender.h"
+#include <algorithm>
 #include <iostream>
 int idCount = -1;
 set<Event> events;
@@ -77,12 +78,13 @@ bool add(string username, string name, EventTime start, PRIORITY pri, TYPE type,
 }
 
 /** Return false if no match. */
-bool del(int id) {
-    Event e{ id, "", EventTime{1y / 1 / 1, 1, 1} };
+bool del(string username, int id) {
+    Event e{ id, "", EventTime(1y / 1 / 1, 1, 1) };
     if (!events.contains(e)) {
         return false;
     }
     events.erase(e);
+    save(username);
     return true;
 }
 
