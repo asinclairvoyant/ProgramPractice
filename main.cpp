@@ -2,8 +2,13 @@
 #include "loginSys.h"
 #include <algorithm>
 #include <filesystem>
-namespace fs = std::filesystem;
+namespace fs = filesystem;
 #include <thread>
+#include <cstdlib>
+#include <mutex>
+#include <condition_variable>
+#include <atomic>
+
 #ifdef _WIN32
 #include <winsock2.h>   
 #include <windows.h>
@@ -20,6 +25,7 @@ namespace fs = std::filesystem;
 #define SOCKET_ERROR -1
 #define closesocket close
 #endif
+
 const int PORT = 7777;
 extern string EXE_DIR;
 void init_network() {
@@ -39,6 +45,42 @@ void linux_daemon() {
     cout << "Calender launched in backend with port " << PORT << ".\n";
     #endif
 }
+
+void showNotification(const string& title, const string& message) {
+    #ifdef _WIN32
+    string cmd = "powershell -WindowStyle Hidden -Command \"Add-Type -AssemblyName PresentationFramework;[System.Windows.MessageBox]::Show('" + message + "', '" + title + "')\"";
+    system(cmd.c_str());
+    #elif __linux__
+    string cmd = "notify-send '" + title + "' '" + message + "'";
+    system(cmd.c_str());
+    #endif
+}
+using namespace chrono;
+
+mutex timer_mtx;
+condition_variable timer_cv;
+bool timer_cancelled = false;
+
+void timerThread(year_month_day date, int hour, int min, string name) {
+    ofstream log_file(EXE_DIR + "/calendar_backend.log", ios::app);
+    auto target_local_time = local_days{ date } + hours(hour) + minutes(min);
+    auto target_sys_time = current_zone()->to_sys(target_local_time);
+
+    auto now = system_clock::now();
+    if (target_sys_time <= now) {
+        cerr << "WARNING: Desired remind time has passed.\n";
+        return;
+    }
+
+    cout << "Remind time has been set.\n";
+    log_file << "[TIMER] Remind time has been set to " << date << " " << hour << ":" << min << '\n';
+
+    this_thread::sleep_until(target_sys_time);
+
+    showNotification("Calender Remind", name);
+}
+
+
 
 /** Enter infinite loop till quit */
 void start_server(string username) {
@@ -104,8 +146,8 @@ void start_server(string username) {
                         log_file << "[SERVER] Task addition message process failed.\n";
                     }
                     stringstream ss1(result[1]);
-                    chrono::year_month_day ymd1;
-                    chrono::from_stream(ss1, "%Yy/%m/%d", ymd1);
+                    year_month_day ymd1;
+                    from_stream(ss1, "%Yy/%m/%d", ymd1);
 
                     PRIORITY pri;
                     if (result[4] == "*") pri = PRIORITY::MID;
@@ -120,9 +162,12 @@ void start_server(string username) {
                         if (result[6] == "*") {
                             success = add(username, result[0], EventTime{ ymd1, stoi(result[2]), stoi(result[3]) }, pri, typ, nullopt);
                         } else {
-                            chrono::year_month_day ymd2;
+                            year_month_day ymd2;
                             stringstream ss2(result[6]);
-                            chrono::from_stream(ss2, "%Yy/%m/%d", ymd2);
+                            from_stream(ss2, "%Yy/%m/%d", ymd2);
+
+                            thread(timerThread, ymd2, stoi(result[7]), stoi(result[8])).detach();
+
                             success = add(username, result[0], EventTime{ ymd1, stoi(result[2]), stoi(result[3]) },
                                 pri, typ, EventTime{ ymd2, stoi(result[7]), stoi(result[8]) });
                         }
@@ -133,8 +178,8 @@ void start_server(string username) {
                     log_file << "[SERVER] Showing task.\n";
                     string date = msg.substr(9);
                     stringstream ss(date);
-                    chrono::year_month_day ymd;
-                    chrono::from_stream(ss, "%Yy/%m/%d", ymd);
+                    year_month_day ymd;
+                    from_stream(ss, "%Yy/%m/%d", ymd);
                     if (ss && ymd.ok()) {
                         vector<Event> events = getDay(ymd);
                         if (events.size() == 0) reply = "No task in this day.";
