@@ -2,8 +2,9 @@
 #include <iostream>
 int idCount = -1;
 set<Event> events;
+string EXE_DIR;
 void save(string username) {
-    ofstream outfile(string(WORKSPACE_DIR) + "/" + username + "_saving.txt");
+    ofstream outfile(EXE_DIR + "/" + username + "_saving.txt");
     if (!outfile.is_open()) {
         cerr << "Saving failed." << '\n';
         return;
@@ -14,10 +15,10 @@ void save(string username) {
     }
 }
 void load(string username) {
-    ifstream infile(string(WORKSPACE_DIR) + "/" + username + "_saving.txt");
+    ifstream infile(EXE_DIR + "/" + username + "_saving.txt");
     if (!infile.is_open() || infile.peek() == char_traits<char>::eof()) {
         cout << "New account initializing." << '\n';
-        ofstream outfile(string(WORKSPACE_DIR) + "/" + username + "_saving.txt");
+        ofstream outfile(EXE_DIR + "/" + username + "_saving.txt");
         if (!outfile.is_open()) {
             cerr << "File initialization failed!";
             return;

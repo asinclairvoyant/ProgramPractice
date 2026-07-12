@@ -27,12 +27,12 @@ string hashhash(const string& password) {
     return current_hash;
 }
 map<string, string> users;
-
+extern string EXE_DIR;
 void loadUserData() {
-    ifstream infile(string(WORKSPACE_DIR) + "/user.txt");
+    ifstream infile(EXE_DIR + "/user.txt");
     if (!infile.is_open() || infile.peek() == char_traits<char>::eof()) {
         cout << "Initializing user data file." << '\n';
-        ofstream outfile(string(WORKSPACE_DIR) + "/user.txt");
+        ofstream outfile(EXE_DIR + "/user.txt");
         if (!outfile.is_open()) {
             cerr << "User data file initialization failed!";
             return;
@@ -51,7 +51,7 @@ void loadUserData() {
     }
 }
 void saveUserData() {
-    ofstream outfile(string(WORKSPACE_DIR) + "/user.txt");
+    ofstream outfile(EXE_DIR + "/user.txt");
     if (!outfile.is_open()) {
         cerr << "Saving user data failed." << '\n';
         return;
