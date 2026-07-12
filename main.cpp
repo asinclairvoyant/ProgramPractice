@@ -73,10 +73,12 @@ void start_server(string username) {
     load(username);
 
     while (true) {
-        sockaddr_in client_addr;
-        socklen_t addr_len = sizeof(client_addr); 
-	accept(server_fd, (sockaddr*)&client_addr, &addr_len);
+        sockaddr_in client_addr{};
+        socklen_t addr_len = sizeof(client_addr);
         SOCKET client_fd = accept(server_fd, (sockaddr*)&client_addr, &addr_len);
+        if (client_fd == INVALID_SOCKET) {
+            continue;
+        }
 
         if (client_fd != INVALID_SOCKET) {
             // Read from client
