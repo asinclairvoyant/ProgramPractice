@@ -1,7 +1,8 @@
 #include "calender.h"
 #include "loginSys.h"
 #include <algorithm>
-
+#include <filesystem>
+namespace fs = std::filesystem;
 #include <thread>
 #ifdef _WIN32
 #include <winsock2.h>   
@@ -19,7 +20,7 @@
 #define closesocket close
 #endif
 const int PORT = 7777;
-
+extern string EXE_DIR;
 void init_network() {
     #ifdef _WIN32
     WSADATA wsaData;
@@ -28,12 +29,14 @@ void init_network() {
 }
 
 void linux_daemon() {
-    // if (daemon(0, 0) == -1) {
-    //     cerr << "Failed to start backend process." << endl;
-    //     return;
-    // }
-    // // This may not be printed?
-    // cout << "Calender launched in backend with port " << PORT << ".\n";
+    #ifndef _WIN32
+    if (daemon(0, 0) == -1) {
+        cerr << "Failed to start backend process." << endl;
+        return;
+    }
+    // This may not be printed?
+    cout << "Calender launched in backend with port " << PORT << ".\n";
+    #endif
 }
 
 /** Enter infinite loop till quit */
@@ -61,7 +64,7 @@ void start_server(string username) {
     #else
     linux_daemon();
     #endif
-    ofstream log_file(string(WORKSPACE_DIR) + "/calendar_backend.log", ios::app);
+    ofstream log_file(EXE_DIR + "/calendar_backend.log", ios::app);
     log_file << "[SERVER] Start running.\n";
     char buffer[1024] = { 0 };
 
@@ -119,7 +122,7 @@ void start_server(string username) {
                                 EventTime{ ymd2, stoi(result[7]), stoi(result[8]) });
                         }
                     }
-                    reply = "Addition executed.\n";
+                    reply = "Addition executed.";
                 } else if (msg.rfind("SHOWTASK:", 0) == 0) {
                     log_file << "[SERVER] Showing task.\n";
                     string date = msg.substr(9);
@@ -128,13 +131,13 @@ void start_server(string username) {
                     chrono::from_stream(ss, "%Yy/%m/%d", ymd);
                     if (ss && ymd.ok()) {
                         vector<Event> events = getDay(ymd);
-                        if (events.size() == 0) reply = "No task in this day.\n";
+                        if (events.size() == 0) reply = "No task in this day.";
                         for (const auto& e : events) {
                             reply += e.beautifulPrint();
                         }
                         log_file << "[SERVER] Task fetched successfully.\n";
                     } else {
-                        reply = "Task fetch failed.\n";
+                        reply = "Task fetch failed.";
                         log_file << "[SERVER] Task fetch faile\n";
                     }
                 } else if (msg.rfind("DELTASK:", 0) == 0) {
@@ -146,20 +149,27 @@ void start_server(string username) {
                 } else if (msg.rfind("SHOWTODAY", 0) == 0) {
                     log_file << "[SERVER] Showing today's events.\n";
                     vector<Event> today = getToday();
-                    if (today.size() == 0) reply = "No event today.\n";
+                    if (today.size() == 0) reply = "No event today.";
                     for (const auto& e : today) {
                         reply += e.beautifulPrint();
                     }
                 } else if (msg.rfind("SHOWALL", 0) == 0) {
                     log_file << "[SERVER] Showing all events.\n";
                     vector<Event> events = getAll();
-                    if (events.size() == 0) reply = "No event added.\n";
+                    if (events.size() == 0) reply = "No event added.";
                     for (const auto& e : events) {
                         reply += e.beautifulPrint();
                     }
+                } else if (msg.rfind("QUIT", 0) == 0) {
+                    log_file << "[SERVER] Quit calender.\n\n";
+                    log_file.flush();
+                    reply = "Calender server quit.";
+                    send(client_fd, reply.c_str(), reply.size(), 0);
+                    closesocket(client_fd);
+                    break;
                 } else {
                     log_file << "[SERVER] Invalid message.\n";
-                    reply = "Invalid arguments.\n";
+                    reply = "Invalid arguments.";
                 }
                 log_file.flush();
                 send(client_fd, reply.c_str(), reply.size(), 0);
@@ -205,6 +215,8 @@ void helpPage(string pname) {
         << "   addtask    Add task to calender of current user\n"
         << "   showtask   Show tasks of certain criteria\n"
         << "   deltask    Delete task of certain task id\n\n"
+        << "quit\n"
+        << "   quit       Quit calender server\n\n"
         << "See '" << pname << " help <command>' to read about a specific subcommand.\n";
 }
 void commandHelp(string pname, string command) {
@@ -220,9 +232,11 @@ void commandHelp(string pname, string command) {
         << "<date>:     ----y/-/-\n"
         << "Showing all task if argument is omitted.";
     else if (command == "deltask") cout << "Usage: " << pname << " deltask <id>\n";
+    else if (command == "quit") cout << "Usage:" << pname << " quit\n";
     else helpPage(pname);
 }
 int main(int argc, char* argv[]) {
+    EXE_DIR = fs::absolute(fs::path(argv[0]).parent_path()).string();
     if (argc < 2) {
         helpPage(argv[0]);
         return 1;
@@ -285,7 +299,7 @@ int main(int argc, char* argv[]) {
         } else if (argc > 9) cerr << "Invalid arguments.\n";
 
         cmd = "ADDTASK:" + name + " " + startDate + " " + startTime + " " + pri + " " + typ + " " + rDate + " " + rTime;
-        cout << "[TEST] cmd is " << cmd << '\n';
+        // cout << "[TEST] cmd is " << cmd << '\n';
     } else if (action == "deltask") {
         if (argc < 3) {
             cout << "No task id detected.";
@@ -304,6 +318,11 @@ int main(int argc, char* argv[]) {
         if (argc == 3) commandHelp(argv[0], argv[2]);
         else helpPage(argv[0]);
         return 0;
+    } else if (action == "-v" || action == "--version") {
+        cout << "Calender v1.0\n";
+        return 0;
+    } else if (action == "quit") {
+        cmd = "QUIT";
     } else {
         cerr << "Unsupported arguments.\n";
         return 0;

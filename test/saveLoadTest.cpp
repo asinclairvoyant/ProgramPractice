@@ -4,10 +4,11 @@
 #include <iostream>
 extern int idCount;
 extern set<Event> events;
+extern string EXE_DIR;
 void loadInitTest() {
     load("testAccount");
     assert(idCount == 0);
-    ifstream infile(string(WORKSPACE_DIR) + "/saving.txt");
+    ifstream infile(string(EXE_DIR) + "/saving.txt");
     assert(infile.is_open());
 }
 void saveEmptyTest() {
