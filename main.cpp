@@ -13,6 +13,7 @@
 #include <netinet/in.h>
 #include <unistd.h>
 #include <arpa/inet.h>
+#include <cstring>
 #define SOCKET int
 #define INVALID_SOCKET -1
 #define SOCKET_ERROR -1
@@ -70,7 +71,8 @@ void start_server(string username) {
 
     while (true) {
         sockaddr_in client_addr;
-        int addr_len = sizeof(client_addr);
+        socklen_t addr_len = sizeof(client_addr); 
+	accept(server_fd, (sockaddr*)&client_addr, &addr_len);
         SOCKET client_fd = accept(server_fd, (sockaddr*)&client_addr, &addr_len);
 
         if (client_fd != INVALID_SOCKET) {
