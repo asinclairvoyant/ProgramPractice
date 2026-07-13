@@ -130,12 +130,6 @@ void start_server(string username) {
     if (result == nullopt) return;
     SOCKET server_fd = result.value();
 
-    #ifdef _WIN32
-    ShowWindow(GetConsoleWindow(), SW_HIDE);
-    #else
-    linux_daemon();
-    #endif
-
     LOG() << "[SERVER] Start running.\n";
     char buffer[1024] = { 0 };
 
@@ -143,6 +137,13 @@ void start_server(string username) {
     map<int, unique_ptr<ReminderTask>> timer_manager;
     load(username, timer_manager);
     cout << "Calender runs in backend. Use command to interact. (See '-h' for help)\n";
+    
+    #ifdef _WIN32
+    ShowWindow(GetConsoleWindow(), SW_HIDE);
+    #else
+    linux_daemon();
+    #endif
+    
     using namespace chrono_literals;
 
     while (true) {
@@ -280,7 +281,7 @@ void commandHelp(string pname, string command) {
         << "eg.: " << pname << " addtask birthday 2026y/7/12 7:12 HIGH LIFE 2026y/7/12 0:0\n";
     else if (command == "showtask") cout << "Usage: " << pname << " showtask [today | <date>]\n"
         << "<date>:     ----y/-/-\n"
-        << "Showing all task if argument is omitted.";
+        << "Showing all task if argument is omitted.\n";
     else if (command == "deltask") cout << "Usage: " << pname << " deltask <id>\n";
     else if (command == "quit") cout << "Usage:" << pname << " quit\n";
     else if (command == "user") cout << "Usage:" << pname << " user\n";
