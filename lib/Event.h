@@ -11,25 +11,38 @@
 #include <iomanip>
 
 using namespace std;
-
+using namespace chrono;
 struct EventTime {
-    chrono::year_month_day date;
-    chrono::hours hours;
-    chrono::minutes minutes;
-    EventTime(chrono::year_month_day _date, int hour, int min) :
-        date(_date), hours(hour), minutes(min) {
+    year_month_day date;
+    int hour;
+    int minute;
+    EventTime(year_month_day _date, int hour, int min) :
+        date(_date), hour(hour), minute(min) {
     }
 
     auto operator<=>(const EventTime& other) const {
-        return tie(date, hours, minutes) <=> tie(other.date, other.hours, other.minutes);
+        return tie(date, hour, minute) <=> tie(other.date, other.hour, other.minute);
     }
     bool operator==(const EventTime& other) const = default;
+
+    static EventTime now() {
+        auto now_time_point = system_clock::now();
+        auto local_time = current_zone()->to_local(now_time_point);
+        auto local_day = floor<days>(local_time);
+        hh_mm_ss time_of_day{ local_time - local_day };
+
+        return EventTime{
+            year_month_day{local_day},
+            static_cast<int>(time_of_day.hours().count()),
+            static_cast<int>(time_of_day.minutes().count())
+        };
+    }
 
     friend ostream& operator<<(ostream& os, const EventTime& evt);
 };
 inline ostream& operator<<(ostream& os, const EventTime& evt) {
     os << evt.date << " " << setfill('0') << setw(2)
-        << evt.hours.count() << ":" << setw(2) << evt.minutes.count();
+        << evt.hour << ":" << setw(2) << evt.minute;
     return os;
 }
 template <typename T>
@@ -53,7 +66,7 @@ enum TYPE {
 inline const string TYPE_NAMES[] = { "Study", "Entertainment", "Life" };
 
 class Event {
-    public:
+public:
     int id;
     string name;
     EventTime start;

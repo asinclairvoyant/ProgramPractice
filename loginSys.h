@@ -90,7 +90,6 @@ string loginPage(string _username = "", string _password = "") {
             cin >> pw;
             hash = hashhash(pw);
             if (hash == users[username]) {
-                cout << "Entering calender." << '\n';
                 enterCalender(username);
                 return username;
             } else {
@@ -100,7 +99,6 @@ string loginPage(string _username = "", string _password = "") {
     } else {
         hash = hashhash(_password);
         if (hash == users[username]) {
-            cout << "Entering calender." << '\n';
             enterCalender(username);
             return username;
         } else {

@@ -1,6 +1,7 @@
 #include "calender.h"
 #include "loginSys.h"
 #include "lib/Reminder.h"
+#include "lib/Logger.h"
 #include <algorithm>
 #include <filesystem>
 namespace fs = filesystem;
@@ -24,26 +25,27 @@ namespace fs = filesystem;
 
 const int PORT = 7777;
 extern string EXE_DIR;
+
 void init_network() {
-#ifdef _WIN32
+    #ifdef _WIN32
     WSADATA wsaData;
     WSAStartup(MAKEWORD(2, 2), &wsaData);
-#endif
+    #endif
 }
 
 void linux_daemon() {
-#ifndef _WIN32
+    #ifndef _WIN32
     if (daemon(0, 0) == -1) {
         cerr << "Failed to start backend process." << endl;
         return;
     }
     // This may not be printed?
     cout << "Calender launched in backend with port " << PORT << ".\n";
-#endif
+    #endif
 }
 
 using namespace chrono;
-ofstream log_file(EXE_DIR + "/calendar_backend.log", ios::app);
+
 
 optional<SOCKET> socketSetup() {
     init_network();
@@ -58,16 +60,17 @@ optional<SOCKET> socketSetup() {
     address.sin_port = htons(PORT);
     if (bind(server_fd, (sockaddr*)&address, sizeof(address)) == SOCKET_ERROR) {
         cerr << "Port binding failed. There could be existed server.";
+        LOG() << "[SERVER] Port binding failed.\n";
         return nullopt;
     }
     if (listen(server_fd, 3) == SOCKET_ERROR)
         return nullopt;
-    cout << "Successfully launched calender server.\n";
+    LOG() << "[SERVER] Socket setup succeeded.\n";
     return server_fd;
 }
 
 void addTask(string username, string msg, map<int, unique_ptr<ReminderTask>>& timer_manager, string& reply) {
-    log_file << "[SERVER] Adding task.\n";
+    LOG() << "[SERVER] Add task.\n";
     string content = msg.substr(8);
     auto unified_view = content | views::transform([](char c) {
         if (c == ':') return ' ';
@@ -79,7 +82,7 @@ void addTask(string username, string msg, map<int, unique_ptr<ReminderTask>>& ti
         result.emplace_back(part.begin(), part.end());
     }
     if (result.size() != 9) {
-        log_file << "[SERVER] Task addition message process failed.\n";
+        LOG() << "[SERVER] Task addition message process failed.\n";
     }
     stringstream ss1(result[1]);
     year_month_day ymd1;
@@ -102,18 +105,17 @@ void addTask(string username, string msg, map<int, unique_ptr<ReminderTask>>& ti
             year_month_day ymd2;
             stringstream ss2(result[6]);
             from_stream(ss2, "%Yy/%m/%d", ymd2);
+            EventTime remindTime { ymd2, stoi(result[7]), stoi(result[8]) };
 
             tie(success, id) = add(username, result[0], EventTime{ ymd1, stoi(result[2]), stoi(result[3]) },
-                pri, typ, EventTime{ ymd2, stoi(result[7]), stoi(result[8]) });
-
-            auto target_local_time = local_days{ ymd2 } + hours(stoi(result[7])) + minutes(stoi(result[8]));
-            auto target_sys_time = current_zone()->to_sys(target_local_time);
-            if (target_sys_time <= system_clock::now()) {
-                reply += "WARNING: Desired remind time has passed.\n";
-            } else {
-                reply += "Reminder has been set.\n";
-                timer_manager[id] = make_unique<ReminderTask>(id, result[0], ymd2,
-                    stoi(result[7]), stoi(result[8]));
+                pri, typ, remindTime);
+            if (success) {
+                if (remindTime <= EventTime::now()) {
+                    reply += "WARNING: Desired remind time has passed.\n";
+                } else {
+                    reply += "Reminder has been set.\n";
+                    timer_manager[id] = make_unique<ReminderTask>(id, result[0], remindTime);
+                }
             }
 
         }
@@ -129,19 +131,19 @@ void start_server(string username) {
     if (result == nullopt) return;
     SOCKET server_fd = result.value();
 
-#ifdef _WIN32
+    #ifdef _WIN32
     ShowWindow(GetConsoleWindow(), SW_HIDE);
-#else
+    #else
     linux_daemon();
-#endif
+    #endif
 
-    log_file << "[SERVER] Start running.\n";
+    LOG() << "[SERVER] Start running.\n";
     char buffer[1024] = { 0 };
 
     // Job executing
-    load(username);
-    using namespace chrono_literals;
     map<int, unique_ptr<ReminderTask>> timer_manager;
+    load(username, timer_manager);
+    using namespace chrono_literals;
 
     while (true) {
         sockaddr_in client_addr{};
@@ -162,7 +164,7 @@ void start_server(string username) {
                 if (msg.rfind("ADDTASK:", 0) == 0) {
                     addTask(username, msg, timer_manager, reply);
                 } else if (msg.rfind("SHOWTASK:", 0) == 0) {
-                    log_file << "[SERVER] Showing task.\n";
+                    LOG() << "[SERVER] Showing task.\n";
                     string date = msg.substr(9);
                     stringstream ss(date);
                     year_month_day ymd;
@@ -173,13 +175,13 @@ void start_server(string username) {
                         for (const auto& e : events) {
                             reply += e.beautifulPrint();
                         }
-                        log_file << "[SERVER] Task fetched successfully.\n";
+                        LOG() << "[SERVER] Task fetched successfully.\n";
                     } else {
                         reply = "Task fetch failed.";
-                        log_file << "[SERVER] Task fetch faile\n";
+                        LOG() << "[SERVER] Task fetch faile\n";
                     }
                 } else if (msg.rfind("DELTASK:", 0) == 0) {
-                    log_file << "[SERVER] Deleting task.\n";
+                    LOG() << "[SERVER] Deleting task.\n";
                     int id = stoi(msg.substr(8));
                     if (del(username, id)) {
                         reply = "Successfully deleted 1 task.";
@@ -192,31 +194,29 @@ void start_server(string username) {
                     } else reply = "Deletion failed.";
 
                 } else if (msg.rfind("SHOWTODAY", 0) == 0) {
-                    log_file << "[SERVER] Showing today's events.\n";
+                    LOG() << "[SERVER] Showing today's events.\n";
                     vector<Event> today = getToday();
                     if (today.size() == 0) reply = "No event today.";
                     for (const auto& e : today) {
                         reply += e.beautifulPrint();
                     }
                 } else if (msg.rfind("SHOWALL", 0) == 0) {
-                    log_file << "[SERVER] Showing all events.\n";
+                    LOG() << "[SERVER] Showing all events.\n";
                     vector<Event> events = getAll();
                     if (events.size() == 0) reply = "No event added.";
                     for (const auto& e : events) {
                         reply += e.beautifulPrint();
                     }
                 } else if (msg.rfind("QUIT", 0) == 0) {
-                    log_file << "[SERVER] Quit calender.\n\n";
-                    log_file.flush();
+                    LOG() << "[SERVER] Quit calender.\n";
                     reply = "Calender server quit.";
                     send(client_fd, reply.c_str(), reply.size(), 0);
                     closesocket(client_fd);
                     break;
                 } else {
-                    log_file << "[SERVER] Invalid message.\n";
+                    LOG() << "[SERVER] Invalid message.\n";
                     reply = "Invalid arguments.";
                 }
-                log_file.flush();
                 send(client_fd, reply.c_str(), reply.size(), 0);
             }
             closesocket(client_fd);
@@ -283,6 +283,8 @@ void commandHelp(string pname, string command) {
 
 int main(int argc, char* argv[]) {
     EXE_DIR = fs::absolute(fs::path(argv[0]).parent_path()).string();
+    logger.setFilename(EXE_DIR + "/calendar_backend.log");
+
     if (argc < 2) {
         helpPage(argv[0]);
         return 1;

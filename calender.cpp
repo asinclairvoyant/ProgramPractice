@@ -1,4 +1,6 @@
 #include "calender.h"
+#include "lib/Logger.h"
+#include "lib/Reminder.h"
 #include <algorithm>
 #include <iostream>
 
@@ -17,7 +19,12 @@ void save(string username) {
         outfile << e << '\n';
     }
 }
+
 void load(string username) {
+    map<int, unique_ptr<ReminderTask>> emptyMap;
+    load(username, emptyMap);
+}
+void load(string username, map<int, unique_ptr<ReminderTask>>& timer_manager) {
     ifstream infile(EXE_DIR + "/" + username + "_saving.txt");
     if (!infile.is_open() || infile.peek() == char_traits<char>::eof()) {
         cout << "New account initializing." << '\n';
@@ -62,8 +69,15 @@ void load(string username) {
             chrono::year_month_day rymd = chrono::year(stoi(result[9])) / stoi(result[10])
                 / stoi(result[11]);
             remindTime = EventTime(rymd, stoi(result[12]), stoi(result[13]));
+            if (remindTime <= EventTime::now()) {
+                LOG() << "[TIMER] WARNING: Desired remind time has passed.\n";
+            } else {
+                timer_manager[id] = make_unique<ReminderTask>(id, result[0], rymd,
+                    stoi(result[12]), stoi(result[13]));
+            }
         }
         Event e{ id, name, start, pri, type, remindTime };
+
         events.insert(e);
     }
 }
