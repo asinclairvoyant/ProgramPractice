@@ -46,7 +46,6 @@ void linux_daemon() {
 
 using namespace chrono;
 
-
 optional<SOCKET> socketSetup() {
     init_network();
     SOCKET server_fd = socket(AF_INET, SOCK_STREAM, 0);
@@ -215,6 +214,9 @@ void start_server(string username) {
                     send(client_fd, reply.c_str(), reply.size(), 0);
                     closesocket(client_fd);
                     break;
+                } else if (msg.rfind("USER", 0) == 0) {
+                    LOG() << "[SERVER] Show current account.\n";
+                    reply = "Current user is [" + username + "]";
                 } else {
                     LOG() << "[SERVER] Invalid message.\n";
                     reply = "Invalid arguments.";
@@ -239,7 +241,7 @@ void send_command(const string& cmd) {
     inet_pton(AF_INET, "127.0.0.1", &serv_addr.sin_addr);
 
     if (connect(sock, (sockaddr*)&serv_addr, sizeof(serv_addr)) == SOCKET_ERROR) {
-        cerr << "Cannot connect to backend server.\n";
+        cerr << "Cannot connect to backend server. Please use 'run' to start.\n";
         return;
     }
 
@@ -257,7 +259,8 @@ void helpPage(string pname) {
     cout << "Usage: " << pname << " [-v | --version] [-h | --help] <command> [<args>]\n\n"
         << "These are common Calender commands used in various situations:\n"
         << "start and login\n"
-        << "   run        Start calender and enter login page\n\n"
+        << "   run        Start calender and enter login page\n"
+        << "   user       See current logined account\n\n"
         << "manage tasks\n"
         << "   addtask    Add task to calender of current user\n"
         << "   showtask   Show tasks of certain criteria\n"
@@ -280,6 +283,7 @@ void commandHelp(string pname, string command) {
         << "Showing all task if argument is omitted.";
     else if (command == "deltask") cout << "Usage: " << pname << " deltask <id>\n";
     else if (command == "quit") cout << "Usage:" << pname << " quit\n";
+    else if (command == "user") cout << "Usage:" << pname << " user\n";
     else helpPage(pname);
 }
 
@@ -375,6 +379,8 @@ int main(int argc, char* argv[]) {
         return 0;
     } else if (action == "quit") {
         cmd = "QUIT";
+    } else if (action == "user") {
+        cmd = "USER";
     } else {
         cerr << "Unsupported arguments.\n";
         return 0;
