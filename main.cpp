@@ -1,13 +1,9 @@
 #include "calender.h"
 #include "loginSys.h"
+#include "lib/Reminder.h"
 #include <algorithm>
 #include <filesystem>
 namespace fs = filesystem;
-#include <thread>
-#include <cstdlib>
-#include <mutex>
-#include <condition_variable>
-#include <atomic>
 
 #ifdef _WIN32
 #include <winsock2.h>   
@@ -29,66 +25,31 @@ namespace fs = filesystem;
 const int PORT = 7777;
 extern string EXE_DIR;
 void init_network() {
-    #ifdef _WIN32
+#ifdef _WIN32
     WSADATA wsaData;
     WSAStartup(MAKEWORD(2, 2), &wsaData);
-    #endif
+#endif
 }
 
 void linux_daemon() {
-    #ifndef _WIN32
+#ifndef _WIN32
     if (daemon(0, 0) == -1) {
         cerr << "Failed to start backend process." << endl;
         return;
     }
     // This may not be printed?
     cout << "Calender launched in backend with port " << PORT << ".\n";
-    #endif
+#endif
 }
 
-void showNotification(const string& title, const string& message) {
-    #ifdef _WIN32
-    string cmd = "powershell -WindowStyle Hidden -Command \"Add-Type -AssemblyName PresentationFramework;[System.Windows.MessageBox]::Show('" + message + "', '" + title + "')\"";
-    system(cmd.c_str());
-    #elif __linux__
-    string cmd = "notify-send '" + title + "' '" + message + "'";
-    system(cmd.c_str());
-    #endif
-}
 using namespace chrono;
+ofstream log_file(EXE_DIR + "/calendar_backend.log", ios::app);
 
-mutex timer_mtx;
-condition_variable timer_cv;
-bool timer_cancelled = false;
-
-void timerThread(year_month_day date, int hour, int min, string name) {
-    ofstream log_file(EXE_DIR + "/calendar_backend.log", ios::app);
-    auto target_local_time = local_days{ date } + hours(hour) + minutes(min);
-    auto target_sys_time = current_zone()->to_sys(target_local_time);
-
-    auto now = system_clock::now();
-    if (target_sys_time <= now) {
-        cerr << "WARNING: Desired remind time has passed.\n";
-        return;
-    }
-
-    cout << "Remind time has been set.\n";
-    log_file << "[TIMER] Remind time has been set to " << date << " " << hour << ":" << min << '\n';
-
-    this_thread::sleep_until(target_sys_time);
-
-    showNotification("Calender Remind", name);
-}
-
-
-
-/** Enter infinite loop till quit */
-void start_server(string username) {
-    // Server starting
+optional<SOCKET> socketSetup() {
     init_network();
     SOCKET server_fd = socket(AF_INET, SOCK_STREAM, 0);
     if (server_fd == INVALID_SOCKET)
-        return;
+        return nullopt;
     int opt = 1;
     setsockopt(server_fd, SOL_SOCKET, SO_REUSEADDR, (const char*)&opt, sizeof(opt));
     sockaddr_in address{};
@@ -97,22 +58,90 @@ void start_server(string username) {
     address.sin_port = htons(PORT);
     if (bind(server_fd, (sockaddr*)&address, sizeof(address)) == SOCKET_ERROR) {
         cerr << "Port binding failed. There could be existed server.";
-        return;
+        return nullopt;
     }
     if (listen(server_fd, 3) == SOCKET_ERROR)
-        return;
+        return nullopt;
     cout << "Successfully launched calender server.\n";
-    #ifdef _WIN32
+    return server_fd;
+}
+
+void addTask(string username, string msg, map<int, unique_ptr<ReminderTask>>& timer_manager, string& reply) {
+    log_file << "[SERVER] Adding task.\n";
+    string content = msg.substr(8);
+    auto unified_view = content | views::transform([](char c) {
+        if (c == ':') return ' ';
+        return c;
+        });
+    auto parts = unified_view | views::split(' ');
+    vector<string> result;
+    for (auto&& part : parts) {
+        result.emplace_back(part.begin(), part.end());
+    }
+    if (result.size() != 9) {
+        log_file << "[SERVER] Task addition message process failed.\n";
+    }
+    stringstream ss1(result[1]);
+    year_month_day ymd1;
+    from_stream(ss1, "%Yy/%m/%d", ymd1);
+
+    PRIORITY pri;
+    if (result[4] == "*") pri = PRIORITY::MID;
+    else pri = static_cast<PRIORITY>(find(PRIORITY_NAMES, end(PRIORITY_NAMES), result[4]) - PRIORITY_NAMES);
+
+    TYPE typ;
+    if (result[5] == "*") typ = TYPE::LIFE;
+    else typ = static_cast<TYPE>(find(TYPE_NAMES, end(TYPE_NAMES), result[5]) - TYPE_NAMES);
+
+    if (ss1 && ymd1.ok() /*&& Some checks*/) {
+        bool success = false;
+        int id = -1;
+        if (result[6] == "*") {
+            tie(success, id) = add(username, result[0], EventTime{ ymd1, stoi(result[2]), stoi(result[3]) }, pri, typ, nullopt);
+        } else {
+            year_month_day ymd2;
+            stringstream ss2(result[6]);
+            from_stream(ss2, "%Yy/%m/%d", ymd2);
+
+            tie(success, id) = add(username, result[0], EventTime{ ymd1, stoi(result[2]), stoi(result[3]) },
+                pri, typ, EventTime{ ymd2, stoi(result[7]), stoi(result[8]) });
+
+            auto target_local_time = local_days{ ymd2 } + hours(stoi(result[7])) + minutes(stoi(result[8]));
+            auto target_sys_time = current_zone()->to_sys(target_local_time);
+            if (target_sys_time <= system_clock::now()) {
+                reply += "WARNING: Desired remind time has passed.\n";
+            } else {
+                reply += "Reminder has been set.\n";
+                timer_manager[id] = make_unique<ReminderTask>(id, result[0], ymd2,
+                    stoi(result[7]), stoi(result[8]));
+            }
+
+        }
+        if (success) reply += "Successfully added 1 event.";
+        else reply += "Addition failed.";
+    }
+}
+
+/** Enter infinite loop till quit */
+void start_server(string username) {
+
+    optional<SOCKET> result = socketSetup();
+    if (result == nullopt) return;
+    SOCKET server_fd = result.value();
+
+#ifdef _WIN32
     ShowWindow(GetConsoleWindow(), SW_HIDE);
-    #else
+#else
     linux_daemon();
-    #endif
-    ofstream log_file(EXE_DIR + "/calendar_backend.log", ios::app);
+#endif
+
     log_file << "[SERVER] Start running.\n";
     char buffer[1024] = { 0 };
 
     // Job executing
     load(username);
+    using namespace chrono_literals;
+    map<int, unique_ptr<ReminderTask>> timer_manager;
 
     while (true) {
         sockaddr_in client_addr{};
@@ -131,49 +160,7 @@ void start_server(string username) {
                 string msg(buffer);
                 //"ADDTASK:work 100y/1/1 1 10 * Life 100y/1/1 1 09"
                 if (msg.rfind("ADDTASK:", 0) == 0) {
-                    log_file << "[SERVER] Adding task.\n";
-                    string content = msg.substr(8);
-                    auto unified_view = content | views::transform([](char c) {
-                        if (c == ':') return ' ';
-                        return c;
-                        });
-                    auto parts = unified_view | views::split(' ');
-                    vector<string> result;
-                    for (auto&& part : parts) {
-                        result.emplace_back(part.begin(), part.end());
-                    }
-                    if (result.size() != 9) {
-                        log_file << "[SERVER] Task addition message process failed.\n";
-                    }
-                    stringstream ss1(result[1]);
-                    year_month_day ymd1;
-                    from_stream(ss1, "%Yy/%m/%d", ymd1);
-
-                    PRIORITY pri;
-                    if (result[4] == "*") pri = PRIORITY::MID;
-                    else pri = static_cast<PRIORITY>(find(PRIORITY_NAMES, end(PRIORITY_NAMES), result[4]) - PRIORITY_NAMES);
-
-                    TYPE typ;
-                    if (result[5] == "*") typ = TYPE::LIFE;
-                    else typ = static_cast<TYPE>(find(TYPE_NAMES, end(TYPE_NAMES), result[5]) - TYPE_NAMES);
-
-                    if (ss1 && ymd1.ok() /*&& Some checks*/) {
-                        bool success = false;
-                        if (result[6] == "*") {
-                            success = add(username, result[0], EventTime{ ymd1, stoi(result[2]), stoi(result[3]) }, pri, typ, nullopt);
-                        } else {
-                            year_month_day ymd2;
-                            stringstream ss2(result[6]);
-                            from_stream(ss2, "%Yy/%m/%d", ymd2);
-
-                            thread(timerThread, ymd2, stoi(result[7]), stoi(result[8])).detach();
-
-                            success = add(username, result[0], EventTime{ ymd1, stoi(result[2]), stoi(result[3]) },
-                                pri, typ, EventTime{ ymd2, stoi(result[7]), stoi(result[8]) });
-                        }
-                        if (success) reply = "Successfully added 1 event.";
-                        else reply = "Addition failed.";
-                    }
+                    addTask(username, msg, timer_manager, reply);
                 } else if (msg.rfind("SHOWTASK:", 0) == 0) {
                     log_file << "[SERVER] Showing task.\n";
                     string date = msg.substr(9);
@@ -196,7 +183,14 @@ void start_server(string username) {
                     int id = stoi(msg.substr(8));
                     if (del(username, id)) {
                         reply = "Successfully deleted 1 task.";
+                        auto it = timer_manager.find(id);
+                        if (it != timer_manager.end()) {
+                            reply += "\nReminder has been cancelled.";
+                            it->second->cancel();
+                            timer_manager.erase(it);
+                        }
                     } else reply = "Deletion failed.";
+
                 } else if (msg.rfind("SHOWTODAY", 0) == 0) {
                     log_file << "[SERVER] Showing today's events.\n";
                     vector<Event> today = getToday();
@@ -286,6 +280,7 @@ void commandHelp(string pname, string command) {
     else if (command == "quit") cout << "Usage:" << pname << " quit\n";
     else helpPage(pname);
 }
+
 int main(int argc, char* argv[]) {
     EXE_DIR = fs::absolute(fs::path(argv[0]).parent_path()).string();
     if (argc < 2) {

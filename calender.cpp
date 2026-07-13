@@ -1,6 +1,8 @@
 #include "calender.h"
 #include <algorithm>
 #include <iostream>
+
+
 int idCount = -1;
 set<Event> events;
 string EXE_DIR;
@@ -66,24 +68,24 @@ void load(string username) {
     }
 }
 
-bool add(string username, string name, EventTime start, PRIORITY pri, TYPE type,
+pair<bool, int> add(string username, string name, EventTime start, PRIORITY pri, TYPE type,
     optional<EventTime> rt) {
     auto [it, inserted] = events.insert(Event{ idCount++, name, start, pri, type, rt });
     if (!inserted) {
         cerr << "Event adding failed. Desired start time is occupied." << '\n';
-        return false;
+        return { false, -1 };
     }
     save(username);
-    return true;
+    return { true, idCount - 1 };
 }
 
 /** Return false if no match. */
 bool del(string username, int id) {
-    Event e{ id, "", EventTime(1y / 1 / 1, 1, 1) };
-    if (!events.contains(e)) {
-        return false;
-    }
-    events.erase(e);
+    auto it = find_if(events.begin(), events.end(), [id](Event e) {
+        return e.id == id;
+        });
+    if (it == events.end()) return false;
+    events.erase(*it);
     save(username);
     return true;
 }

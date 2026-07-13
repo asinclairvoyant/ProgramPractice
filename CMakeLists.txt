@@ -8,7 +8,8 @@ add_compile_definitions(_HAS_STD_BYTE=0)
 
 add_executable(calender calender.cpp calender.h
     main.cpp
-    loginSys.h)
+    loginSys.h
+    lib/Reminder.h)
 # target_compile_definitions(main PRIVATE 
 #     WORKSPACE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
 # )
