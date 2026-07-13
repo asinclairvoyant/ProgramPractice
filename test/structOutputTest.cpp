@@ -8,6 +8,6 @@ void testTimeStamp() {
 }
 void testEventOutput() {
     EventTime evt{ 2026y / 10 / 1, 6, 24 };
-    Event event{ "work", evt };
+    Event event{ 0, "work", evt };
     cout << event;
 }

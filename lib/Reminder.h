@@ -15,7 +15,7 @@
 using namespace chrono;
 
 inline void showNotification(const string& title, const string& message) {
-    LOG() << "[SYSTEM] Showing notification. Title: " << title << " Message: " << message << '\n';
+    LOG() << "[SYSTEM] Showing notification. Title: \"" << title << "\" Message: \"" << message << "\"\n";
     #ifdef _WIN32
     string cmd = "powershell -WindowStyle Hidden -Command \"Add-Type -AssemblyName PresentationFramework;[System.Windows.MessageBox]::Show('" + message + "', '" + title + "')\"";
     system(cmd.c_str());

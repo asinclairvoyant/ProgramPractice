@@ -72,7 +72,7 @@ void load(string username, map<int, unique_ptr<ReminderTask>>& timer_manager) {
             if (remindTime <= EventTime::now()) {
                 LOG() << "[TIMER] WARNING: Desired remind time has passed.\n";
             } else {
-                timer_manager[id] = make_unique<ReminderTask>(id, result[0], rymd,
+                timer_manager[id] = make_unique<ReminderTask>(id, name, rymd,
                     stoi(result[12]), stoi(result[13]));
             }
         }
