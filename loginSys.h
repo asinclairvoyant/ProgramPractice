@@ -31,10 +31,10 @@ extern string EXE_DIR;
 void loadUserData() {
     ifstream infile(EXE_DIR + "/user.txt");
     if (!infile.is_open() || infile.peek() == char_traits<char>::eof()) {
-        cout << "Initializing user data file." << '\n';
+        cout << "Initializing user data file.\n";
         ofstream outfile(EXE_DIR + "/user.txt");
         if (!outfile.is_open()) {
-            cerr << "User data file initialization failed!";
+            cerr << "User data file initialization failed!\n";
             return;
         }
         return;
@@ -53,7 +53,7 @@ void loadUserData() {
 void saveUserData() {
     ofstream outfile(EXE_DIR + "/user.txt");
     if (!outfile.is_open()) {
-        cerr << "Saving user data failed." << '\n';
+        cerr << "Saving user data failed.\n";
         return;
     }
     for (auto& [username, hash] : users) {
@@ -69,20 +69,22 @@ string loginPage(string _username = "", string _password = "") {
     string username;
     if (_username == "") {
         cout << "Please enter your user name (or create new one):";
-        cin >> username;
+        cin >> username; // User make new line
     } else username = _username;
     string hash;
+    // Create new user
     if (!users.contains(username)) {
-        cout << "Please set your password:";
+        cout << "New account detected. Please set your password:";
         string pw;
-        cin >> pw;
+        cin >> pw; // User make new line
         hash = hashhash(pw);
         users[username] = hash;
         saveUserData();
-        cout << "Entering new calender." << '\n';
+        cout << "Account set up successfully.\n";
         enterCalender(username);
         return username;
     }
+
     if (_password == "") {
         cout << "Please enter password:";
         while (true) {
@@ -103,6 +105,7 @@ string loginPage(string _username = "", string _password = "") {
             return username;
         } else {
             cout << "Wrong password. Command failed.\n";
+            exit(1);
         }
     }
     return "";

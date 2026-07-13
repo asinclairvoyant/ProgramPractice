@@ -11,7 +11,7 @@ string EXE_DIR;
 void save(string username) {
     ofstream outfile(EXE_DIR + "/" + username + "_saving.txt");
     if (!outfile.is_open()) {
-        cerr << "Saving failed." << '\n';
+        LOG() << "[SERVER] Cannot open saving file of user: "<< username << '\n';
         return;
     }
     outfile << idCount << '\n';
@@ -24,16 +24,19 @@ void load(string username) {
     map<int, unique_ptr<ReminderTask>> emptyMap;
     load(username, emptyMap);
 }
+/** Called by server when it's still at front end */
 void load(string username, map<int, unique_ptr<ReminderTask>>& timer_manager) {
     ifstream infile(EXE_DIR + "/" + username + "_saving.txt");
     if (!infile.is_open() || infile.peek() == char_traits<char>::eof()) {
-        cout << "New account initializing." << '\n';
+        
         ofstream outfile(EXE_DIR + "/" + username + "_saving.txt");
         if (!outfile.is_open()) {
-            cerr << "File initialization failed!";
+            cerr << "File initialization failed!\n";
             return;
         }
         idCount = 0;
+        save(username);
+        cout << "New calender set up successfully.\n";
         return;
     }
     string line;
@@ -86,7 +89,7 @@ pair<bool, int> add(string username, string name, EventTime start, PRIORITY pri,
     optional<EventTime> rt) {
     auto [it, inserted] = events.insert(Event{ idCount++, name, start, pri, type, rt });
     if (!inserted) {
-        cerr << "Event adding failed. Desired start time is occupied." << '\n';
+        LOG() << "[SERVER] Event adding failed. Desired start time is occupied." << '\n';
         return { false, -1 };
     }
     save(username);

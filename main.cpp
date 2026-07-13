@@ -59,7 +59,7 @@ optional<SOCKET> socketSetup() {
     address.sin_addr.s_addr = INADDR_ANY;
     address.sin_port = htons(PORT);
     if (bind(server_fd, (sockaddr*)&address, sizeof(address)) == SOCKET_ERROR) {
-        cerr << "Port binding failed. There could be existed server.";
+        cerr << "Port binding failed. There could be existed server.\n";
         LOG() << "[SERVER] Port binding failed.\n";
         return nullopt;
     }
@@ -105,7 +105,7 @@ void addTask(string username, string msg, map<int, unique_ptr<ReminderTask>>& ti
             year_month_day ymd2;
             stringstream ss2(result[6]);
             from_stream(ss2, "%Yy/%m/%d", ymd2);
-            EventTime remindTime { ymd2, stoi(result[7]), stoi(result[8]) };
+            EventTime remindTime{ ymd2, stoi(result[7]), stoi(result[8]) };
 
             tie(success, id) = add(username, result[0], EventTime{ ymd1, stoi(result[2]), stoi(result[3]) },
                 pri, typ, remindTime);
@@ -143,6 +143,7 @@ void start_server(string username) {
     // Job executing
     map<int, unique_ptr<ReminderTask>> timer_manager;
     load(username, timer_manager);
+    cout << "Calender runs in backend. Use command to interact. (See '-h' for help)\n";
     using namespace chrono_literals;
 
     while (true) {
@@ -178,7 +179,7 @@ void start_server(string username) {
                         LOG() << "[SERVER] Task fetched successfully.\n";
                     } else {
                         reply = "Task fetch failed.";
-                        LOG() << "[SERVER] Task fetch faile\n";
+                        LOG() << "[SERVER] Task fetch failed.\n";
                     }
                 } else if (msg.rfind("DELTASK:", 0) == 0) {
                     LOG() << "[SERVER] Deleting task.\n";
@@ -210,6 +211,7 @@ void start_server(string username) {
                 } else if (msg.rfind("QUIT", 0) == 0) {
                     LOG() << "[SERVER] Quit calender.\n";
                     reply = "Calender server quit.";
+                    save(username);
                     send(client_fd, reply.c_str(), reply.size(), 0);
                     closesocket(client_fd);
                     break;
@@ -246,7 +248,7 @@ void send_command(const string& cmd) {
     // Receive from server
     char buffer[1024] = { 0 };
     recv(sock, buffer, 1024, 0);
-    cout << buffer << endl;
+    cout << buffer << '\n';
 
     closesocket(sock);
 }
@@ -292,12 +294,14 @@ int main(int argc, char* argv[]) {
     string action = argv[1];
     string cmd = "";
     if (action == "run") {
-        cout << "Calender starting...\n";
         string username;
         if (argc == 2) {
             username = loginPage();
         } else if (argc == 4) {
             username = loginPage(argv[2], argv[3]);
+        } else {
+            cerr << "Wrong usage. See '-h' for help.\n";
+            return 0;
         }
         start_server(username);
         return 0;
@@ -305,7 +309,7 @@ int main(int argc, char* argv[]) {
         string name = "*", startDate = "*", startTime = "*", pri = "*", typ = "*", rDate = "*", rTime = "*";
 
         if (argc < 5) {
-            cout << "Invalid task information.";
+            cout << "Invalid task information.\n";
             return 1;
         } else if (argc >= 5) {
             name = argv[2];
@@ -350,7 +354,7 @@ int main(int argc, char* argv[]) {
         // cout << "[TEST] cmd is " << cmd << '\n';
     } else if (action == "deltask") {
         if (argc < 3) {
-            cout << "No task id detected.";
+            cout << "Need task ID.\n";
             return 1;
         }
         string id = argv[2];
