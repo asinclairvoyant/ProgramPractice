@@ -36,11 +36,11 @@ void init_network() {
 void linux_daemon() {
     #ifndef _WIN32
     if (daemon(0, 0) == -1) {
-        cerr << "Failed to start backend process." << endl;
+        cerr << "Failed to start backend process.\n";
         return;
     }
     // This may not be printed?
-    cout << "Calender launched in backend with port " << PORT << ".\n";
+    LOG() << "Calender launched in backend with port " << PORT << ".\n";
     #endif
 }
 
@@ -137,13 +137,13 @@ void start_server(string username) {
     map<int, unique_ptr<ReminderTask>> timer_manager;
     load(username, timer_manager);
     cout << "Calender runs in backend. Use command to interact. (See '-h' for help)\n";
-    
+
     #ifdef _WIN32
     ShowWindow(GetConsoleWindow(), SW_HIDE);
     #else
     linux_daemon();
     #endif
-    
+
     using namespace chrono_literals;
 
     while (true) {
