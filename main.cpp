@@ -3,6 +3,7 @@
 #include "lib/Reminder.h"
 #include "lib/Logger.h"
 #include <algorithm>
+#include <charconv>
 #include <filesystem>
 namespace fs = filesystem;
 
@@ -45,6 +46,34 @@ void linux_daemon() {
 }
 
 using namespace chrono;
+
+bool isValidDateTime(const string& date, const string& time) {
+    stringstream dateStream(date);
+    year_month_day ymd;
+    from_stream(dateStream, "%Yy/%m/%d", ymd);
+    if (dateStream.fail() || !ymd.ok() || dateStream.rdbuf()->in_avail() != 0) {
+        return false;
+    }
+
+    size_t colon = time.find(':');
+    if (colon == string::npos || colon == 0 || colon == time.size() - 1
+        || time.find(':', colon + 1) != string::npos) {
+        return false;
+    }
+
+    int hour;
+    int minute;
+    const char* hourBegin = time.data();
+    const char* hourEnd = time.data() + colon;
+    const char* minuteBegin = hourEnd + 1;
+    const char* minuteEnd = time.data() + time.size();
+    auto [hourPtr, hourError] = from_chars(hourBegin, hourEnd, hour);
+    auto [minutePtr, minuteError] = from_chars(minuteBegin, minuteEnd, minute);
+
+    return hourError == errc{} && minuteError == errc{}
+        && hourPtr == hourEnd && minutePtr == minuteEnd
+        && hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59;
+}
 
 optional<SOCKET> socketSetup() {
     init_network();
@@ -89,11 +118,25 @@ void addTask(string username, string msg, map<int, unique_ptr<ReminderTask>>& ti
 
     PRIORITY pri;
     if (result[4] == "*") pri = PRIORITY::MID;
-    else pri = static_cast<PRIORITY>(find(PRIORITY_NAMES, end(PRIORITY_NAMES), result[4]) - PRIORITY_NAMES);
+    else {
+        auto priorityIt = find(PRIORITY_NAMES, end(PRIORITY_NAMES), result[4]);
+        if (priorityIt == end(PRIORITY_NAMES)) {
+            reply = "Invalid task information.";
+            return;
+        }
+        pri = static_cast<PRIORITY>(priorityIt - PRIORITY_NAMES);
+    }
 
     TYPE typ;
     if (result[5] == "*") typ = TYPE::LIFE;
-    else typ = static_cast<TYPE>(find(TYPE_NAMES, end(TYPE_NAMES), result[5]) - TYPE_NAMES);
+    else {
+        auto typeIt = find(TYPE_NAMES, end(TYPE_NAMES), result[5]);
+        if (typeIt == end(TYPE_NAMES)) {
+            reply = "Invalid task information.";
+            return;
+        }
+        typ = static_cast<TYPE>(typeIt - TYPE_NAMES);
+    }
 
     if (ss1 && ymd1.ok() /*&& Some checks*/) {
         bool success = false;
@@ -249,8 +292,8 @@ void send_command(const string& cmd) {
     send(sock, cmd.c_str(), cmd.size(), 0);
 
     // Receive from server
-    char buffer[1024] = { 0 };
-    recv(sock, buffer, 1024, 0);
+    char buffer[8192] = { 0 };
+    recv(sock, buffer, sizeof(buffer) - 1, 0);
     cout << buffer << '\n';
 
     closesocket(sock);
@@ -306,7 +349,7 @@ int main(int argc, char* argv[]) {
             username = loginPage(argv[2], argv[3]);
         } else {
             cerr << "Wrong usage. See '-h' for help.\n";
-            return 0;
+            return 1;
         }
         start_server(username);
         return 0;
@@ -324,14 +367,25 @@ int main(int argc, char* argv[]) {
         if (argc == 6) {
             if (find(begin(PRIORITY_NAMES), end(PRIORITY_NAMES), argv[5]) != end(PRIORITY_NAMES)) {
                 pri = argv[5];
-            } else {
+            } else if (find(begin(TYPE_NAMES), end(TYPE_NAMES), argv[5]) != end(TYPE_NAMES)) {
                 typ = argv[5];
+            } else {
+                cout << "Invalid task information.\n";
+                return 1;
             }
         } else if (argc == 7) {
             if (find(begin(PRIORITY_NAMES), end(PRIORITY_NAMES), argv[5]) != end(PRIORITY_NAMES)) {
+                if (find(begin(TYPE_NAMES), end(TYPE_NAMES), argv[6]) == end(TYPE_NAMES)) {
+                    cout << "Invalid task information.\n";
+                    return 1;
+                }
                 pri = argv[5];
                 typ = argv[6];
             } else if (find(begin(PRIORITY_NAMES), end(PRIORITY_NAMES), argv[6]) != end(PRIORITY_NAMES)) {
+                if (find(begin(TYPE_NAMES), end(TYPE_NAMES), argv[5]) == end(TYPE_NAMES)) {
+                    cout << "Invalid task information.\n";
+                    return 1;
+                }
                 pri = argv[6];
                 typ = argv[5];
             } else {
@@ -347,13 +401,30 @@ int main(int argc, char* argv[]) {
                 typ = argv[5];
                 rDate = argv[6];
                 rTime = argv[7];
+            } else {
+                cout << "Invalid task information.\n";
+                return 1;
             }
         } else if (argc == 9) {
+            if (find(begin(PRIORITY_NAMES), end(PRIORITY_NAMES), argv[5]) == end(PRIORITY_NAMES)
+                || find(begin(TYPE_NAMES), end(TYPE_NAMES), argv[6]) == end(TYPE_NAMES)) {
+                cout << "Invalid task information.\n";
+                return 1;
+            }
             pri = argv[5];
             typ = argv[6];
             rDate = argv[7];
             rTime = argv[8];
-        } else if (argc > 9) cerr << "Invalid arguments.\n";
+        } else if (argc > 9) {
+            cerr << "Invalid arguments.\n";
+            return 1;
+        }
+
+        if (!isValidDateTime(startDate, startTime)
+            || (rDate != "*" && !isValidDateTime(rDate, rTime))) {
+            cout << "Invalid task information.\n";
+            return 1;
+        }
 
         cmd = "ADDTASK:" + name + " " + startDate + " " + startTime + " " + pri + " " + typ + " " + rDate + " " + rTime;
         // cout << "[TEST] cmd is " << cmd << '\n';
@@ -363,6 +434,12 @@ int main(int argc, char* argv[]) {
             return 1;
         }
         string id = argv[2];
+        int parsedId;
+        auto [endPtr, error] = from_chars(id.data(), id.data() + id.size(), parsedId);
+        if (error != errc{} || endPtr != id.data() + id.size() || parsedId < 0) {
+            cout << "Invalid task ID.\n";
+            return 1;
+        }
         cmd = "DELTASK:" + id;
     } else if (action == "showtask") {
         if (argc <= 2) cmd = "SHOWALL";
@@ -384,7 +461,11 @@ int main(int argc, char* argv[]) {
         cmd = "USER";
     } else {
         cerr << "Unsupported arguments.\n";
-        return 0;
+        return 1;
+    }
+    if (cmd == "") {
+        cerr << "Invalid arguments.\n";
+        return 1;
     }
     send_command(cmd);
     return 0;
