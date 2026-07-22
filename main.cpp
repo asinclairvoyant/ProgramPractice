@@ -223,20 +223,51 @@ void start_server(string username) {
                     } else {
                         reply = "Task fetch failed.";
                         LOG() << "[SERVER] Task fetch failed.\n";
-                    }
+		    }
                 } else if (msg.rfind("DELTASK:", 0) == 0) {
                     LOG() << "[SERVER] Deleting task.\n";
-                    int id = stoi(msg.substr(8));
-                    if (del(username, id)) {
-                        reply = "Successfully deleted 1 task.";
-                        auto it = timer_manager.find(id);
-                        if (it != timer_manager.end()) {
-                            reply += "\nReminder has been cancelled.";
-                            it->second->cancel();
-                            timer_manager.erase(it);
+                    string idspart=msg.substr(8);
+                    stringstream ss(idspart);
+                    string idstr;
+		    vector<int> ids;
+		    while(getline(ss,idstr,','))
+		    {
+		    	if(!idstr.empty())
+			{
+				ids.push_back(stoi(idstr)); 
+			}
+		    }				
+						
+		    if(ids.empty())	
+		    {
+			reply = "No valid task ID provided.";
+		    }
+		    else{
+			int successcount=0,failcount=0;
+			string detail;
+			for(int id:ids)
+			{
+			    if(del(username, id)) 
+			    {
+                        	successcount++; 
+                        	auto it = timer_manager.find(id);
+                        	if (it != timer_manager.end()) 
+				{
+                            	    reply += "\nReminder has been cancelled.";
+                            	    it->second->cancel();
+                            	    timer_manager.erase(it);
+                        	}
+                        	detail+="Task "+to_string(id)+" deleted.\n"; 
+			    }
+			    else
+			    {
+				failcount++;
+				detail+="Task "+to_string(id)+" deletion failed (not found or permission).\n"; 
+			    }	 
+			}
+			reply="Deleted "+to_string(successcount)+" task(s), faild "+to_string(failcount)+".\n"+detail; 
+			 
                         }
-                    } else reply = "Deletion failed.";
-
                 } else if (msg.rfind("SHOWTODAY", 0) == 0) {
                     LOG() << "[SERVER] Showing today's events.\n";
                     vector<Event> today = getToday();
@@ -429,18 +460,26 @@ int main(int argc, char* argv[]) {
         cmd = "ADDTASK:" + name + " " + startDate + " " + startTime + " " + pri + " " + typ + " " + rDate + " " + rTime;
         // cout << "[TEST] cmd is " << cmd << '\n';
     } else if (action == "deltask") {
-        if (argc < 3) {
-            cout << "Need task ID.\n";
+        if (argc < 3) 
+	{
+            cout << "Need task at least one ID.\n";
             return 1;
         }
-        string id = argv[2];
-        int parsedId;
-        auto [endPtr, error] = from_chars(id.data(), id.data() + id.size(), parsedId);
-        if (error != errc{} || endPtr != id.data() + id.size() || parsedId < 0) {
-            cout << "Invalid task ID.\n";
-            return 1;
-        }
-        cmd = "DELTASK:" + id;
+	string idlist;
+        for(int i=2;i<argc;i++)
+        {
+            string id = argv[i];
+	    int parsedId;
+            auto [endPtr, error] = from_chars(id.data(), id.data() + id.size(), parsedId);
+            if (error != errc{} || endPtr != id.data() + id.size() || parsedId < 0) 
+	    {
+            	cout << "Invalid task ID.\n";
+            	return 1;
+            }
+            if(i>2)idlist+=",";
+            idlist+=id;		
+	} 
+	cmd = "DELTASK:" + idlist;
     } else if (action == "showtask") {
         if (argc <= 2) cmd = "SHOWALL";
         else if (argc == 3) {
