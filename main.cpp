@@ -356,7 +356,7 @@ void commandHelp(string pname, string command) {
     else if (command == "showtask") cout << "Usage: " << pname << " showtask [today | <date>]\n"
         << "<date>:     ----y/-/-\n"
         << "Showing all task if argument is omitted.\n";
-    else if (command == "deltask") cout << "Usage: " << pname << " deltask <id>\n";
+    else if (command == "deltask") cout << "Usage: " << pname << " deltask <id> [<id1> <id2> ...]\n";
     else if (command == "quit") cout << "Usage:" << pname << " quit\n";
     else if (command == "user") cout << "Usage:" << pname << " user\n";
     else helpPage(pname);
