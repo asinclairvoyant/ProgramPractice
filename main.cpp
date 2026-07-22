@@ -4,6 +4,11 @@
 #include "lib/Logger.h"
 #include <algorithm>
 #include <charconv>
+#include <future>
+#include <thread>
+#include <chrono>
+#include <sstream>
+#include <optional>
 #include <filesystem>
 namespace fs = filesystem;
 
@@ -166,7 +171,112 @@ void addTask(string username, string msg, map<int, unique_ptr<ReminderTask>>& ti
     }
 }
 
+/**timeout device*/
+string getLineWithTimeout(int timeoutSeconds) {
+    auto future = async(launch::async, []() {
+        string line;
+        if (getline(cin, line)) {
+            return line;
+        }
+        return string();
+    });
+
+    if (future.wait_for(chrono::seconds(timeoutSeconds)) == future_status::ready) {
+        return future.get();
+    }
+    return "";
+}
+
 /** Enter infinite loop till quit */
+string buildCommand(const vector<string>& args) {
+    if (args.empty()) return "";
+    string action = args[0];
+    if (action == "addtask") {
+        string name = "*", startDate = "*", startTime = "*", pri = "*", typ = "*", rDate = "*", rTime = "*";
+
+        if (args.size() < 4) return "";
+        name = args[1];
+        startDate = args[2];
+        startTime = args[3];
+
+        if (args.size() == 5) {
+            if (find(begin(PRIORITY_NAMES), end(PRIORITY_NAMES), args[4]) != end(PRIORITY_NAMES))
+                pri = args[4];
+            else if (find(begin(TYPE_NAMES), end(TYPE_NAMES), args[4]) != end(TYPE_NAMES))
+                typ = args[4];
+            else return "";
+        } else if (args.size() == 6) {
+            if (find(begin(PRIORITY_NAMES), end(PRIORITY_NAMES), args[4]) != end(PRIORITY_NAMES)) {
+                if (find(begin(TYPE_NAMES), end(TYPE_NAMES), args[5]) == end(TYPE_NAMES)) return "";
+                pri = args[4];
+                typ = args[5];
+            } else if (find(begin(PRIORITY_NAMES), end(PRIORITY_NAMES), args[5]) != end(PRIORITY_NAMES)) {
+                if (find(begin(TYPE_NAMES), end(TYPE_NAMES), args[4]) == end(TYPE_NAMES)) return "";
+                pri = args[5];
+                typ = args[4];
+            } else {
+                rDate = args[4];
+                rTime = args[5];
+            }
+        } else if (args.size() == 7) {
+            if (find(begin(PRIORITY_NAMES), end(PRIORITY_NAMES), args[4]) != end(PRIORITY_NAMES)) {
+                pri = args[4];
+                rDate = args[5];
+                rTime = args[6];
+            } else if (find(begin(TYPE_NAMES), end(TYPE_NAMES), args[4]) != end(TYPE_NAMES)) {
+                typ = args[4];
+                rDate = args[5];
+                rTime = args[6];
+            } else return "";
+        } else if (args.size() == 8) {
+            if (find(begin(PRIORITY_NAMES), end(PRIORITY_NAMES), args[4]) == end(PRIORITY_NAMES)
+                || find(begin(TYPE_NAMES), end(TYPE_NAMES), args[5]) == end(TYPE_NAMES))
+                return "";
+            pri = args[4];
+            typ = args[5];
+            rDate = args[6];
+            rTime = args[7];
+        } else if (args.size() > 8) {
+            return "";
+        }
+
+        if (!isValidDateTime(startDate, startTime)
+            || (rDate != "*" && !isValidDateTime(rDate, rTime))) {
+            return "";
+        }
+        return "ADDTASK:" + name + " " + startDate + " " + startTime + " " + pri + " " + typ + " " + rDate + " " + rTime;
+    }
+    else if (action == "deltask") {
+        if (args.size() < 2) return "";
+        string idlist;
+        for (size_t i = 1; i < args.size(); ++i) {
+            string id = args[i];
+            int parsedId;
+            auto [endPtr, error] = from_chars(id.data(), id.data() + id.size(), parsedId);
+            if (error != errc{} || endPtr != id.data() + id.size() || parsedId < 0)
+                return "";
+            if (i > 1) idlist += ",";
+            idlist += id;
+        }
+        return "DELTASK:" + idlist;
+    }
+    else if (action == "showtask") {
+        if (args.size() == 1) return "SHOWALL";
+        else if (args.size() == 2) {
+            if (args[1] == "today") return "SHOWTODAY";
+            else return "SHOWTASK:" + args[1];
+        }
+        return "";
+    }
+    else if (action == "user") {
+        return "USER";
+    }
+    else if (action == "quit") {
+        return "QUIT";
+    }
+    return "";
+}
+
 void start_server(string username) {
 
     optional<SOCKET> result = socketSetup();
@@ -223,20 +333,51 @@ void start_server(string username) {
                     } else {
                         reply = "Task fetch failed.";
                         LOG() << "[SERVER] Task fetch failed.\n";
-                    }
+		    }
                 } else if (msg.rfind("DELTASK:", 0) == 0) {
                     LOG() << "[SERVER] Deleting task.\n";
-                    int id = stoi(msg.substr(8));
-                    if (del(username, id)) {
-                        reply = "Successfully deleted 1 task.";
-                        auto it = timer_manager.find(id);
-                        if (it != timer_manager.end()) {
-                            reply += "\nReminder has been cancelled.";
-                            it->second->cancel();
-                            timer_manager.erase(it);
+                    string idspart=msg.substr(8);
+                    stringstream ss(idspart);
+                    string idstr;
+		    vector<int> ids;
+		    while(getline(ss,idstr,','))
+		    {
+		    	if(!idstr.empty())
+			{
+				ids.push_back(stoi(idstr)); 
+			}
+		    }				
+						
+		    if(ids.empty())	
+		    {
+			reply = "No valid task ID provided.";
+		    }
+		    else{
+			int successcount=0,failcount=0;
+			string detail;
+			for(int id:ids)
+			{
+			    if(del(username, id)) 
+			    {
+                        	successcount++; 
+                        	auto it = timer_manager.find(id);
+                        	if (it != timer_manager.end()) 
+				{
+                            	    reply += "\nReminder has been cancelled.";
+                            	    it->second->cancel();
+                            	    timer_manager.erase(it);
+                        	}
+                        	detail+="Task "+to_string(id)+" deleted.\n"; 
+			    }
+			    else
+			    {
+				failcount++;
+				detail+="Task "+to_string(id)+" deletion failed (not found or permission).\n"; 
+			    }	 
+			}
+			reply="Deleted "+to_string(successcount)+" task(s), faild "+to_string(failcount)+".\n"+detail; 
+			 
                         }
-                    } else reply = "Deletion failed.";
-
                 } else if (msg.rfind("SHOWTODAY", 0) == 0) {
                     LOG() << "[SERVER] Showing today's events.\n";
                     vector<Event> today = getToday();
@@ -325,7 +466,7 @@ void commandHelp(string pname, string command) {
     else if (command == "showtask") cout << "Usage: " << pname << " showtask [today | <date>]\n"
         << "<date>:     ----y/-/-\n"
         << "Showing all task if argument is omitted.\n";
-    else if (command == "deltask") cout << "Usage: " << pname << " deltask <id>\n";
+    else if (command == "deltask") cout << "Usage: " << pname << " deltask <id> [<id1> <id2> ...]\n";
     else if (command == "quit") cout << "Usage:" << pname << " quit\n";
     else if (command == "user") cout << "Usage:" << pname << " user\n";
     else helpPage(pname);
@@ -334,13 +475,66 @@ void commandHelp(string pname, string command) {
 int main(int argc, char* argv[]) {
     EXE_DIR = fs::absolute(fs::path(argv[0]).parent_path()).string();
     logger.setFilename(EXE_DIR + "/calendar_backend.log");
+     if (argc == 1) {
+        init_network();
+        SOCKET testSock = socket(AF_INET, SOCK_STREAM, 0);
+        if (testSock == INVALID_SOCKET) {
+            cerr << "Socket creation failed.\n";
+            return 1;
+        }
+        sockaddr_in serv_addr{};
+        serv_addr.sin_family = AF_INET;
+        serv_addr.sin_port = htons(PORT);
+        inet_pton(AF_INET, "127.0.0.1", &serv_addr.sin_addr);
 
-    if (argc < 2) {
-        helpPage(argv[0]);
-        return 1;
+        bool serverRunning = (connect(testSock, (sockaddr*)&serv_addr, sizeof(serv_addr)) != SOCKET_ERROR);
+        closesocket(testSock);
+#ifdef _WIN32
+        WSACleanup(); 
+#endif
+
+        if (!serverRunning) {
+            cerr << "Backend server is not running. Please start it first with:\n"
+                 << "  " << argv[0] << " run [username] [password]\n";
+            return 1;
+        }
+	cout << "Command mode (timeout: 60 seconds). Type 'exit' to quit Command mode.\n";
+        const int TIMEOUT_SECONDS = 60;
+
+        while (true) {
+            cout << "> " << flush;
+            string input = getLineWithTimeout(TIMEOUT_SECONDS);
+
+            if (input.empty()) {
+                cout << "\nNo input for " << TIMEOUT_SECONDS << " seconds. Exiting.\n";
+                break;
+            }
+            size_t start = input.find_first_not_of(" \t");
+            if (start == string::npos) continue;
+            size_t end = input.find_last_not_of(" \t");
+            input = input.substr(start, end - start + 1);
+            if (input == "exit") {
+                cout << "Exiting Command mode.\n";
+                break;
+            }
+            vector<string> args;
+            stringstream ss(input);
+            string token;
+            while (ss >> token) args.push_back(token);
+            if (args.empty()) continue;
+
+            string cmd = buildCommand(args);
+            if (cmd.empty()) {
+                cerr << "Invalid command. See help.\n";
+                continue;
+            }
+            send_command(cmd);
+        }
+        return 0;
     }
-    string action = argv[1];
+     string action = argv[1];
     string cmd = "";
+
     if (action == "run") {
         string username;
         if (argc == 2) {
@@ -353,116 +547,56 @@ int main(int argc, char* argv[]) {
         }
         start_server(username);
         return 0;
-    } else if (action == "addtask") {
-        string name = "*", startDate = "*", startTime = "*", pri = "*", typ = "*", rDate = "*", rTime = "*";
-
-        if (argc < 5) {
-            cout << "Invalid task information.\n";
-            return 1;
-        } else if (argc >= 5) {
-            name = argv[2];
-            startDate = argv[3];
-            startTime = argv[4];
-        }
-        if (argc == 6) {
-            if (find(begin(PRIORITY_NAMES), end(PRIORITY_NAMES), argv[5]) != end(PRIORITY_NAMES)) {
-                pri = argv[5];
-            } else if (find(begin(TYPE_NAMES), end(TYPE_NAMES), argv[5]) != end(TYPE_NAMES)) {
-                typ = argv[5];
-            } else {
-                cout << "Invalid task information.\n";
-                return 1;
-            }
-        } else if (argc == 7) {
-            if (find(begin(PRIORITY_NAMES), end(PRIORITY_NAMES), argv[5]) != end(PRIORITY_NAMES)) {
-                if (find(begin(TYPE_NAMES), end(TYPE_NAMES), argv[6]) == end(TYPE_NAMES)) {
-                    cout << "Invalid task information.\n";
-                    return 1;
-                }
-                pri = argv[5];
-                typ = argv[6];
-            } else if (find(begin(PRIORITY_NAMES), end(PRIORITY_NAMES), argv[6]) != end(PRIORITY_NAMES)) {
-                if (find(begin(TYPE_NAMES), end(TYPE_NAMES), argv[5]) == end(TYPE_NAMES)) {
-                    cout << "Invalid task information.\n";
-                    return 1;
-                }
-                pri = argv[6];
-                typ = argv[5];
-            } else {
-                rDate = argv[5];
-                rTime = argv[6];
-            }
-        } else if (argc == 8) {
-            if (find(begin(PRIORITY_NAMES), end(PRIORITY_NAMES), argv[5]) != end(PRIORITY_NAMES)) {
-                pri = argv[5];
-                rDate = argv[6];
-                rTime = argv[7];
-            } else if (find(begin(TYPE_NAMES), end(TYPE_NAMES), argv[5]) != end(TYPE_NAMES)) {
-                typ = argv[5];
-                rDate = argv[6];
-                rTime = argv[7];
-            } else {
-                cout << "Invalid task information.\n";
-                return 1;
-            }
-        } else if (argc == 9) {
-            if (find(begin(PRIORITY_NAMES), end(PRIORITY_NAMES), argv[5]) == end(PRIORITY_NAMES)
-                || find(begin(TYPE_NAMES), end(TYPE_NAMES), argv[6]) == end(TYPE_NAMES)) {
-                cout << "Invalid task information.\n";
-                return 1;
-            }
-            pri = argv[5];
-            typ = argv[6];
-            rDate = argv[7];
-            rTime = argv[8];
-        } else if (argc > 9) {
-            cerr << "Invalid arguments.\n";
+    }
+    else if (action == "addtask") {
+        vector<string> args;
+        for (int i = 1; i < argc; ++i) args.push_back(argv[i]);
+        cmd = buildCommand(args);
+        if (cmd.empty()) {
+            cerr << "Invalid task information.\n";
             return 1;
         }
-
-        if (!isValidDateTime(startDate, startTime)
-            || (rDate != "*" && !isValidDateTime(rDate, rTime))) {
-            cout << "Invalid task information.\n";
+    }
+    else if (action == "deltask") {
+        vector<string> args;
+        for (int i = 1; i < argc; ++i) args.push_back(argv[i]);
+        cmd = buildCommand(args);
+        if (cmd.empty()) {
+            cerr << "Invalid task ID.\n";
             return 1;
         }
-
-        cmd = "ADDTASK:" + name + " " + startDate + " " + startTime + " " + pri + " " + typ + " " + rDate + " " + rTime;
-        // cout << "[TEST] cmd is " << cmd << '\n';
-    } else if (action == "deltask") {
-        if (argc < 3) {
-            cout << "Need task ID.\n";
-            return 1;
-        }
-        string id = argv[2];
-        int parsedId;
-        auto [endPtr, error] = from_chars(id.data(), id.data() + id.size(), parsedId);
-        if (error != errc{} || endPtr != id.data() + id.size() || parsedId < 0) {
-            cout << "Invalid task ID.\n";
-            return 1;
-        }
-        cmd = "DELTASK:" + id;
-    } else if (action == "showtask") {
+    }
+    else if (action == "showtask") {
         if (argc <= 2) cmd = "SHOWALL";
         else if (argc == 3) {
             string date = argv[2];
             if (date == "today") cmd = "SHOWTODAY";
             else cmd = "SHOWTASK:" + date;
+        } else {
+            cerr << "Invalid arguments.\n";
+            return 1;
         }
-    } else if (action == "--help" || action == "help" || action == "-h") {
+    }
+    else if (action == "--help" || action == "help" || action == "-h") {
         if (argc == 3) commandHelp(argv[0], argv[2]);
         else helpPage(argv[0]);
         return 0;
-    } else if (action == "-v" || action == "--version") {
+    }
+    else if (action == "-v" || action == "--version") {
         cout << "Calender v1.0\n";
         return 0;
-    } else if (action == "quit") {
+    }
+    else if (action == "quit") {
         cmd = "QUIT";
-    } else if (action == "user") {
+    }
+    else if (action == "user") {
         cmd = "USER";
-    } else {
+    }
+    else {
         cerr << "Unsupported arguments.\n";
         return 1;
     }
+
     if (cmd == "") {
         cerr << "Invalid arguments.\n";
         return 1;
