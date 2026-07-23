@@ -30,8 +30,9 @@ fail() {
 }
 
 run_command() {
+    local timeout_seconds=${COMMAND_TIMEOUT_SECONDS:-5}
     set +e
-    OUTPUT=$(timeout 5s "$@" 2>&1)
+    OUTPUT=$(timeout "${timeout_seconds}s" "$@" 2>&1)
     STATUS=$?
     set -e
 }
@@ -183,6 +184,21 @@ expect_output "command mode accepts commands and exits without stopping the serv
     bash -c 'printf "user\nexit\n" | "$1"' _ "$BIN"
 expect_output "server remains available after leaving command mode" \
     "Current user is [$USER_NAME]" 0 "$BIN" user
+# COMMAND_TIMEOUT_SECONDS=65 expect_output \
+#     "command mode exits automatically after 60 seconds without input" \
+#     "Command mode (timeout: 60 seconds)|No input for 60 seconds. Exiting." 0 \
+#     bash -c '
+#         fifo=$2
+#         mkfifo "$fifo"
+#         exec 3<>"$fifo"
+#         "$1" <"$fifo"
+#         status=$?
+#         exec 3>&-
+#         rm -f "$fifo"
+#         exit "$status"
+#     ' _ "$BIN" "$WORK_DIR/command-timeout.fifo"
+# expect_output "server remains available after command mode times out" \
+#     "Current user is [$USER_NAME]" 0 "$BIN" user
 
 echo "=== Empty query variants ==="
 expect_output "showtask with no argument shows empty calendar" "No event added." 0 "$BIN" showtask
