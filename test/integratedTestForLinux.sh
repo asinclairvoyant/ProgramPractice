@@ -149,6 +149,7 @@ PASSWORD="test_password"
 TODAY=$(date +%Yy/%-m/%-d)
 
 echo "=== CLI behavior without a running server ==="
+expect_output "command mode reports unavailable server" "Backend server is not running" 1 "$BIN"
 expect_output "addtask reports unavailable server" "Cannot connect to backend server" 0 \
     "$BIN" addtask offline 2099y/12/1 8:00
 expect_output "showtask reports unavailable server" "Cannot connect to backend server" 0 "$BIN" showtask
@@ -157,7 +158,6 @@ expect_output "user reports unavailable server" "Cannot connect to backend serve
 expect_output "quit reports unavailable server" "Cannot connect to backend server" 0 "$BIN" quit
 
 echo "=== General parsing, version, and every help page ==="
-expect_output "no arguments prints usage" "Usage:" 1 "$BIN"
 expect_output "-h prints general help" "These are common Calender commands" 0 "$BIN" -h
 expect_output "--help prints general help" "These are common Calender commands" 0 "$BIN" --help
 expect_output "help prints general help" "These are common Calender commands" 0 "$BIN" help
@@ -167,7 +167,7 @@ expect_output "unsupported command is rejected" "Unsupported arguments." 1 "$BIN
 expect_output "run rejects a missing password" "Wrong usage." 1 "$BIN" run only_user
 expect_output "run rejects extra arguments" "Wrong usage." 1 "$BIN" run a b c
 expect_output "addtask rejects missing fields" "Invalid task information." 1 "$BIN" addtask only_name
-expect_output "deltask rejects a missing ID" "Need task ID." 1 "$BIN" deltask
+expect_output "deltask rejects a missing ID" "Invalid task ID." 1 "$BIN" deltask
 
 for command in run addtask showtask deltask quit user; do
     expect_output "help $command" "Usage:" 0 "$BIN" help "$command"
@@ -178,6 +178,11 @@ expect_output "unknown help topic falls back to general help" "These are common 
 echo "=== Registration, login, and user command ==="
 start_new_user "$USER_NAME" "$PASSWORD"
 expect_output "new user registration and user query" "Current user is [$USER_NAME]" 0 "$BIN" user
+expect_output "command mode accepts commands and exits without stopping the server" \
+    "Command mode|Current user is [$USER_NAME]|Exiting Command mode." 0 \
+    bash -c 'printf "user\nexit\n" | "$1"' _ "$BIN"
+expect_output "server remains available after leaving command mode" \
+    "Current user is [$USER_NAME]" 0 "$BIN" user
 
 echo "=== Empty query variants ==="
 expect_output "showtask with no argument shows empty calendar" "No event added." 0 "$BIN" showtask
@@ -212,7 +217,7 @@ expect_output "past reminder returns warning and adds the task" \
     "$BIN" addtask past_reminder 2000y/1/1 10:00 Low Life 2000y/1/1 9:59
 
 expect_output "addtask rejects extra arguments without changing data" \
-    "Invalid arguments.|!Successfully added 1 event." 1 \
+    "Invalid task information.|!Successfully added 1 event." 1 \
     "$BIN" addtask too_many 2099y/12/10 8:00 High Life 2099y/12/10 7:55 extra
 
 expect_output "duplicate start time is rejected" "Addition failed." 0 \
@@ -231,14 +236,29 @@ expect_output "add today's event" "Successfully added 1 event." 0 \
 expect_output "showtask today lists today's event" "today_event" 0 "$BIN" showtask today
 
 echo "=== Delete success, failure, reminder cancellation, and update workflow ==="
-expect_output "unknown numeric deltask ID is rejected" "Deletion failed." 0 "$BIN" deltask 99999
-expect_output "delete a task succeeds" "Successfully deleted 1 task." 0 "$BIN" deltask 1
+expect_output "unknown numeric deltask ID is reported as failed" \
+    "Deleted 0 task(s), failed 1.|Task 99999 deletion failed" 0 "$BIN" deltask 99999
+expect_output "delete a task succeeds" \
+    "Deleted 1 task(s), failed 0.|Task 1 deleted." 0 "$BIN" deltask 1
 expect_output "deleted task is absent on date query" "No task in this day." 0 "$BIN" showtask 2099y/12/2
 
-expect_output "deleting a reminded task cancels its reminder" \
-    "Successfully deleted 1 task.|Reminder has been cancelled." 0 "$BIN" deltask 5
+expect_output "delete multiple tasks in one command" \
+    "Deleted 2 task(s), failed 0.|Task 2 deleted.|Task 3 deleted." 0 "$BIN" deltask 2 3
+expect_output "first task from batch deletion is absent" \
+    "No task in this day." 0 "$BIN" showtask 2099y/12/3
+expect_output "second task from batch deletion is absent" \
+    "No task in this day." 0 "$BIN" showtask 2099y/12/4
 
-expect_output "update step 1 deletes old event" "Successfully deleted 1 task." 0 "$BIN" deltask 0
+expect_output "batch deletion reports mixed success and failure" \
+    "Deleted 1 task(s), failed 1.|Task 4 deleted.|Task 99998 deletion failed" 0 \
+    "$BIN" deltask 4 99998
+
+expect_output "deleting a reminded task cancels its reminder" \
+    "Deleted 1 task(s), failed 0.|Reminder has been cancelled.|Task 5 deleted." 0 \
+    "$BIN" deltask 5
+
+expect_output "update step 1 deletes old event" \
+    "Deleted 1 task(s), failed 0.|Task 0 deleted." 0 "$BIN" deltask 0
 expect_output "update step 2 adds replacement event" "Successfully added 1 event." 0 \
     "$BIN" addtask revised_event 2099y/12/1 9:30 Mid Study
 expect_output "delete-plus-add update replaces old values" "revised_event|!minimum" 0 \
@@ -262,8 +282,21 @@ stop_server
 start_existing_user "$USER_NAME" "$PASSWORD"
 expect_output "non-numeric deltask ID is rejected without stopping the server" "Invalid task ID." 1 \
     "$BIN" deltask not-a-number
-run_command "$BIN" user
-if [[ "$OUTPUT" == *"Current user is"* ]]; then stop_server; else SERVER_STARTED=0; fi
+expect_output "negative deltask ID is rejected" "Invalid task ID." 1 "$BIN" deltask -1
+expect_output "overflowing deltask ID is rejected" "Invalid task ID." 1 \
+    "$BIN" deltask 999999999999999999999999999
+expect_output "invalid ID prevents the whole batch from being sent" "Invalid task ID." 1 \
+    "$BIN" deltask 6 not-a-number
+expect_output "server rejects a malformed raw delete batch" "Invalid task ID." 0 \
+    bash -c 'exec 3<>/dev/tcp/127.0.0.1/7777
+        printf "%s" "$1" >&3
+        IFS= read -r response <&3
+        printf "%s\n" "$response"' _ "DELTASK:6,not-a-number"
+expect_output "task remains after an invalid batch" "priority_reminder" 0 \
+    "$BIN" showtask 2099y/12/7
+expect_output "server remains available after invalid delete IDs" \
+    "Current user is [$USER_NAME]" 0 "$BIN" user
+stop_server
 
 start_existing_user "$USER_NAME" "$PASSWORD"
 expect_output "malformed addtask time is rejected without stopping the server" "Invalid task information." 1 \

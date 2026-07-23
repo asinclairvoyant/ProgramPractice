@@ -336,48 +336,51 @@ void start_server(string username) {
 		    }
                 } else if (msg.rfind("DELTASK:", 0) == 0) {
                     LOG() << "[SERVER] Deleting task.\n";
-                    string idspart=msg.substr(8);
-                    stringstream ss(idspart);
+                    string idsPart = msg.substr(8);
+                    stringstream ss(idsPart);
                     string idstr;
-		    vector<int> ids;
-		    while(getline(ss,idstr,','))
-		    {
-		    	if(!idstr.empty())
-			{
-				ids.push_back(stoi(idstr)); 
-			}
-		    }				
-						
-		    if(ids.empty())	
-		    {
-			reply = "No valid task ID provided.";
-		    }
-		    else{
-			int successcount=0,failcount=0;
-			string detail;
-			for(int id:ids)
-			{
-			    if(del(username, id)) 
-			    {
-                        	successcount++; 
-                        	auto it = timer_manager.find(id);
-                        	if (it != timer_manager.end()) 
-				{
-                            	    reply += "\nReminder has been cancelled.";
-                            	    it->second->cancel();
-                            	    timer_manager.erase(it);
-                        	}
-                        	detail+="Task "+to_string(id)+" deleted.\n"; 
-			    }
-			    else
-			    {
-				failcount++;
-				detail+="Task "+to_string(id)+" deletion failed (not found or permission).\n"; 
-			    }	 
-			}
-			reply="Deleted "+to_string(successcount)+" task(s), faild "+to_string(failcount)+".\n"+detail; 
-			 
+                    vector<int> ids;
+                    bool validIds = !idsPart.empty()
+                        && idsPart.front() != ',' && idsPart.back() != ',';
+
+                    while (validIds && getline(ss, idstr, ',')) {
+                        int id;
+                        auto [endPtr, error] = from_chars(
+                            idstr.data(), idstr.data() + idstr.size(), id);
+                        if (idstr.empty() || error != errc{}
+                            || endPtr != idstr.data() + idstr.size() || id < 0) {
+                            validIds = false;
+                            break;
                         }
+                        ids.push_back(id);
+                    }
+
+                    if (!validIds || ids.empty()) {
+                        reply = "Invalid task ID.";
+                    } else {
+                        int successCount = 0;
+                        int failCount = 0;
+                        string detail;
+                        for (int id : ids) {
+                            if (del(username, id)) {
+                                successCount++;
+                                auto it = timer_manager.find(id);
+                                if (it != timer_manager.end()) {
+                                    detail += "Reminder has been cancelled.\n";
+                                    it->second->cancel();
+                                    timer_manager.erase(it);
+                                }
+                                detail += "Task " + to_string(id) + " deleted.\n";
+                            } else {
+                                failCount++;
+                                detail += "Task " + to_string(id)
+                                    + " deletion failed (not found or permission).\n";
+                            }
+                        }
+                        reply = "Deleted " + to_string(successCount)
+                            + " task(s), failed " + to_string(failCount)
+                            + ".\n" + detail;
+                    }
                 } else if (msg.rfind("SHOWTODAY", 0) == 0) {
                     LOG() << "[SERVER] Showing today's events.\n";
                     vector<Event> today = getToday();
