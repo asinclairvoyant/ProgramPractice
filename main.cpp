@@ -10,6 +10,7 @@
 #include <sstream>
 #include <optional>
 #include <filesystem>
+#include <atomic>
 namespace fs = filesystem;
 
 #ifdef _WIN32
@@ -173,16 +174,25 @@ void addTask(string username, string msg, map<int, unique_ptr<ReminderTask>>& ti
 
 /**timeout device*/
 string getLineWithTimeout(int timeoutSeconds) {
-    auto future = async(launch::async, []() {
+    static atomic<bool> inputReceived{false};
+    static string lineBuffer;
+    thread inputThread([]() {
         string line;
         if (getline(cin, line)) {
-            return line;
+            lineBuffer = line;
+            inputReceived = true;
         }
-        return string();
     });
+    inputThread.detach();
 
-    if (future.wait_for(chrono::seconds(timeoutSeconds)) == future_status::ready) {
-        return future.get();
+    auto start = chrono::steady_clock::now();
+    while (chrono::steady_clock::now() - start < chrono::seconds(timeoutSeconds)) {
+        if (inputReceived.load()) {
+            string result = lineBuffer;
+            inputReceived.store(false); 
+            return result;
+        }
+        this_thread::sleep_for(chrono::milliseconds(50));
     }
     return "";
 }
