@@ -26,5 +26,9 @@ manage tasks
 quit
    quit       Quit calender server
 
+
+
 See './calender help <command>' to read about a specific subcommand.
 ```
+//if you have lots of commands to input you can use Command mode
+	input "./calender" to open Command mode
