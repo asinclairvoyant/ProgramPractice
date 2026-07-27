@@ -392,7 +392,9 @@ QString MainWindow::cliPath() const {
     return QDir(QCoreApplication::applicationDirPath()).filePath(executable);
 }
 
-QString MainWindow::runCli(const QStringList &arguments, int timeoutMs) const {
+MainWindow::CliResult MainWindow::runCli(
+    const QStringList &arguments, int timeoutMs) const {
+    CliResult result;
     QProcess process;
     process.setProgram(cliPath());
     process.setArguments(arguments);
@@ -400,14 +402,21 @@ QString MainWindow::runCli(const QStringList &arguments, int timeoutMs) const {
     process.setProcessChannelMode(QProcess::MergedChannels);
     process.start();
     if (!process.waitForStarted(2000)) {
-        return tr("无法启动后台命令：%1").arg(process.errorString());
+        result.output = tr("无法启动后台命令：%1").arg(process.errorString());
+        return result;
     }
+    result.started = true;
     if (!process.waitForFinished(timeoutMs)) {
+        result.timedOut = true;
         process.kill();
         process.waitForFinished(1000);
-        return tr("后台命令超时");
+        result.output = tr("后台命令超时");
+        return result;
     }
-    return QString::fromLocal8Bit(process.readAll()).trimmed();
+    result.normalExit = process.exitStatus() == QProcess::NormalExit;
+    result.exitCode = process.exitCode();
+    result.output = QString::fromLocal8Bit(process.readAll()).trimmed();
+    return result;
 }
 
 void MainWindow::setBusy(bool busy, const QString &message) {
@@ -452,7 +461,9 @@ void MainWindow::login() {
         return;
     }
 
-    const QString activeUser = runCli({QStringLiteral("user")}, 1200);
+    const CliResult activeUserResult =
+        runCli({QStringLiteral("user")}, 1200);
+    const QString &activeUser = activeUserResult.output;
     if (activeUser.contains(QStringLiteral("Current user is ["))) {
         setBusy(false);
         if (activeUser.contains(
@@ -475,9 +486,12 @@ void MainWindow::login() {
         QCoreApplication::applicationDirPath());
 
     QTimer::singleShot(900, this, [this, username] {
-        const QString reply = runCli({QStringLiteral("user")});
+        const CliResult command = runCli({QStringLiteral("user")});
+        const QString &reply = command.output;
         setBusy(false);
-        if (reply.contains(QStringLiteral("[") + username + QStringLiteral("]"))) {
+        if (command.succeeded()
+            && reply.contains(
+                QStringLiteral("[") + username + QStringLiteral("]"))) {
             currentUser_ = username;
             backendConnected_ = true;
             passwordEdit_->clear();
@@ -535,13 +549,14 @@ void MainWindow::addTask() {
     }
 
     setBusy(true, tr("正在添加任务…"));
-    const QString reply = runCli(arguments);
-    setBusy(false, reply);
-    if (reply.contains(QStringLiteral("Successfully added"))) {
+    const CliResult command = runCli(arguments);
+    setBusy(false, command.output);
+    if (command.succeeded()
+        && command.output.contains(QStringLiteral("Successfully added"))) {
         taskNameEdit_->clear();
         refreshAll();
     } else {
-        QMessageBox::warning(this, tr("添加失败"), reply);
+        QMessageBox::warning(this, tr("添加失败"), command.output);
     }
 }
 
@@ -561,9 +576,14 @@ void MainWindow::deleteSelectedTask() {
     }
 
     setBusy(true, tr("正在删除任务…"));
-    const QString reply = runCli({QStringLiteral("deltask"), id});
-    setBusy(false, reply);
-    refreshAll();
+    const CliResult command = runCli({QStringLiteral("deltask"), id});
+    setBusy(false, command.output);
+    if (command.succeeded()
+        && command.output.contains(QStringLiteral("Deleted 1 task"))) {
+        refreshAll();
+    } else {
+        QMessageBox::warning(this, tr("删除失败"), command.output);
+    }
 }
 
 void MainWindow::refreshAll() {
@@ -581,34 +601,71 @@ void MainWindow::refreshByDate() {
 
 void MainWindow::refreshTasks(const QStringList &arguments) {
     setBusy(true, tr("正在读取日程…"));
-    const QString output = runCli(arguments);
-    populateTaskTable(output);
+    const CliResult command = runCli(arguments);
+    if (!command.succeeded()) {
+        const QString message =
+            tr("读取日程失败，已保留当前列表。\n%1").arg(command.output);
+        setBusy(false, message);
+        QMessageBox::warning(this, tr("读取失败"), message);
+        return;
+    }
+    if (!populateTaskTable(command.output)) {
+        const QString message =
+            tr("后台返回了无法识别的数据，已保留当前列表。\n%1")
+                .arg(command.output);
+        setBusy(false, message);
+        QMessageBox::warning(this, tr("数据格式异常"), message);
+        return;
+    }
     setBusy(false, tr("已加载 %1 条任务").arg(taskTable_->rowCount()));
 }
 
-void MainWindow::populateTaskTable(const QString &output) {
-    taskTable_->setRowCount(0);
+bool MainWindow::populateTaskTable(const QString &output) {
     const QRegularExpression pattern(
         QStringLiteral(
             R"(^ID:\s*(\d+)\s*,\s*Name:\s*(.*?)\s*,\s*Start Time:\s*(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})\s*,\s*Priority:\s*(\w+)\s*,\s*Type:\s*(\w+)\s*,\s*RemindTime:\s*(.*)$)"));
 
+    const QString normalized = output.trimmed();
+    static const QStringList emptyResults{
+        QStringLiteral("No event added."),
+        QStringLiteral("No event today."),
+        QStringLiteral("No task in this day.")
+    };
+    if (emptyResults.contains(normalized)) {
+        taskTable_->setRowCount(0);
+        return true;
+    }
+
+    QList<QStringList> rows;
     const QStringList lines = output.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
     for (const QString &rawLine : lines) {
         const auto match = pattern.match(rawLine.trimmed());
         if (!match.hasMatch()) {
-            continue;
+            return false;
         }
+        QStringList values;
+        for (int column = 0; column < 7; ++column) {
+            values.append(match.captured(column + 1).trimmed());
+        }
+        rows.append(values);
+    }
+    if (rows.isEmpty()) {
+        return false;
+    }
+
+    taskTable_->setRowCount(0);
+    for (const QStringList &values : rows) {
         const int row = taskTable_->rowCount();
         taskTable_->insertRow(row);
         for (int column = 0; column < 7; ++column) {
-            const QString value = match.captured(column + 1).trimmed();
-            auto *item = new QTableWidgetItem(value);
+            auto *item = new QTableWidgetItem(values.at(column));
             if (column == 0) {
                 item->setTextAlignment(Qt::AlignCenter);
             }
             taskTable_->setItem(row, column, item);
         }
     }
+    return true;
 }
 
 void MainWindow::updateReminderEnabled(bool enabled) {

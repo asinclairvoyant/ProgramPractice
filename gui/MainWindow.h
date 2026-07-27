@@ -23,6 +23,18 @@ protected:
     void closeEvent(QCloseEvent *event) override;
 
 private:
+    struct CliResult {
+        bool started{false};
+        bool timedOut{false};
+        bool normalExit{false};
+        int exitCode{-1};
+        QString output;
+
+        bool succeeded() const {
+            return started && !timedOut && normalExit && exitCode == 0;
+        }
+    };
+
     void buildUi();
     QWidget *buildLoginPage();
     QWidget *buildDashboardPage();
@@ -31,11 +43,11 @@ private:
     void applyStyle();
 
     QString cliPath() const;
-    QString runCli(const QStringList &arguments, int timeoutMs = 5000) const;
+    CliResult runCli(const QStringList &arguments, int timeoutMs = 5000) const;
     void setBusy(bool busy, const QString &message = {});
     void showDashboard(const QString &username);
     void refreshTasks(const QStringList &arguments);
-    void populateTaskTable(const QString &output);
+    bool populateTaskTable(const QString &output);
 
     void login();
     void logout();
