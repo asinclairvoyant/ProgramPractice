@@ -1,6 +1,6 @@
 # Calender v1.0 for Linux & Windows
 
-Use command line interface.
+Support both `Command Line Interface` and `Graphical User Interface`
 ## Basic usage
 
 ```bash
@@ -9,6 +9,10 @@ cd build/Debug
 # For linux
 cd build
 
+# GUI
+./calender_gui
+
+# CLI
 ./calender [-v | --version] [-h | --help] <command> [<args>]
 ```
 
@@ -26,9 +30,8 @@ manage tasks
 quit
    quit       Quit calender server
 
-
-
 See './calender help <command>' to read about a specific subcommand.
 ```
-//if you have lots of commands to input you can use Command mode
-	input "./calender" to open Command mode
+### Command mode
+   While server is running, run `./calender` without argument \
+   to enter command mode, which supports continuous interation and times out after 60 seconds.
