@@ -1,9 +1,10 @@
-cmake_minimum_required(VERSION 3.15)
+cmake_minimum_required(VERSION 3.16)
 project(Calender LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_AUTOMOC ON)
 
 add_executable(calender calender.cpp calender.h
     main.cpp
@@ -11,8 +12,10 @@ add_executable(calender calender.cpp calender.h
     lib/Reminder.h)
 target_compile_definitions(calender PRIVATE _HAS_STD_BYTE=0)
 
-find_package(Qt6 REQUIRED COMPONENTS Widgets)
-qt_standard_project_setup()
+# Keep the GUI buildable with the Qt 6.2 LTS kits used by other group members.
+# qt_standard_project_setup() is intentionally not used because it was added
+# in Qt 6.3.
+find_package(Qt6 6.2 REQUIRED COMPONENTS Widgets)
 
 qt_add_executable(calender_gui WIN32
     gui/main.cpp
