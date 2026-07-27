@@ -86,13 +86,21 @@ optional<SOCKET> socketSetup() {
     SOCKET server_fd = socket(AF_INET, SOCK_STREAM, 0);
     if (server_fd == INVALID_SOCKET)
         return nullopt;
+#ifdef _WIN32
+    // SO_REUSEADDR permits duplicate listeners on Windows. Multiple Calender
+    // servers would then return different in-memory task lists.
+    BOOL exclusive = TRUE;
+    setsockopt(server_fd, SOL_SOCKET, SO_EXCLUSIVEADDRUSE,
+        reinterpret_cast<const char*>(&exclusive), sizeof(exclusive));
+#else
     int opt = 1;
     setsockopt(server_fd, SOL_SOCKET, SO_REUSEADDR, (const char*)&opt, sizeof(opt));
+#endif
     sockaddr_in address{};
     address.sin_family = AF_INET;
     address.sin_addr.s_addr = INADDR_ANY;
     address.sin_port = htons(PORT);
-    if (bind(server_fd, (sockaddr*)&address, sizeof(address)) == SOCKET_ERROR) {
+    if (::bind(server_fd, (sockaddr*)&address, sizeof(address)) == SOCKET_ERROR) {
         cerr << "Port binding failed. There could be existed server.\n";
         LOG() << "[SERVER] Port binding failed.\n";
         return nullopt;
