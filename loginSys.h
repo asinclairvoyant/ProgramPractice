@@ -76,7 +76,11 @@ string loginPage(string _username = "", string _password = "") {
     if (!users.contains(username)) {
         cout << "New account detected. Please set your password:";
         string pw;
-        cin >> pw; // User make new line
+        if (_password.empty()) {
+            cin >> pw; // Interactive command-line registration.
+        } else {
+            pw = _password; // Non-interactive clients, such as the Qt GUI.
+        }
         hash = hashhash(pw);
         users[username] = hash;
         saveUserData();

@@ -86,13 +86,21 @@ optional<SOCKET> socketSetup() {
     SOCKET server_fd = socket(AF_INET, SOCK_STREAM, 0);
     if (server_fd == INVALID_SOCKET)
         return nullopt;
+#ifdef _WIN32
+    // SO_REUSEADDR permits duplicate listeners on Windows. Multiple Calender
+    // servers would then return different in-memory task lists.
+    BOOL exclusive = TRUE;
+    setsockopt(server_fd, SOL_SOCKET, SO_EXCLUSIVEADDRUSE,
+        reinterpret_cast<const char*>(&exclusive), sizeof(exclusive));
+#else
     int opt = 1;
     setsockopt(server_fd, SOL_SOCKET, SO_REUSEADDR, (const char*)&opt, sizeof(opt));
+#endif
     sockaddr_in address{};
     address.sin_family = AF_INET;
     address.sin_addr.s_addr = INADDR_ANY;
     address.sin_port = htons(PORT);
-    if (bind(server_fd, (sockaddr*)&address, sizeof(address)) == SOCKET_ERROR) {
+    if (::bind(server_fd, (sockaddr*)&address, sizeof(address)) == SOCKET_ERROR) {
         cerr << "Port binding failed. There could be existed server.\n";
         LOG() << "[SERVER] Port binding failed.\n";
         return nullopt;
@@ -427,11 +435,13 @@ void start_server(string username) {
     closesocket(server_fd);
 }
 
-void send_command(const string& cmd) {
+bool send_command(const string& cmd) {
     init_network();
     SOCKET sock = socket(AF_INET, SOCK_STREAM, 0);
-    if (sock == INVALID_SOCKET)
-        return;
+    if (sock == INVALID_SOCKET) {
+        cerr << "Socket creation failed.\n";
+        return false;
+    }
 
     sockaddr_in serv_addr{};
     serv_addr.sin_family = AF_INET;
@@ -440,17 +450,28 @@ void send_command(const string& cmd) {
 
     if (connect(sock, (sockaddr*)&serv_addr, sizeof(serv_addr)) == SOCKET_ERROR) {
         cerr << "Cannot connect to backend server. Please use 'run' to start.\n";
-        return;
+        closesocket(sock);
+        return false;
     }
 
-    send(sock, cmd.c_str(), cmd.size(), 0);
+    if (send(sock, cmd.c_str(), cmd.size(), 0) == SOCKET_ERROR) {
+        cerr << "Failed to send command to backend server.\n";
+        closesocket(sock);
+        return false;
+    }
 
     // Receive from server
     char buffer[8192] = { 0 };
-    recv(sock, buffer, sizeof(buffer) - 1, 0);
+    const int received = recv(sock, buffer, sizeof(buffer) - 1, 0);
+    if (received <= 0) {
+        cerr << "Failed to receive response from backend server.\n";
+        closesocket(sock);
+        return false;
+    }
     cout << buffer << '\n';
 
     closesocket(sock);
+    return true;
 }
 
 void helpPage(string pname) {
@@ -614,6 +635,5 @@ int main(int argc, char* argv[]) {
         cerr << "Invalid arguments.\n";
         return 1;
     }
-    send_command(cmd);
-    return 0;
+    return send_command(cmd) ? 0 : 1;
 }
